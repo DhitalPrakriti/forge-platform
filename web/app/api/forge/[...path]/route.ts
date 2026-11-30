@@ -4,7 +4,11 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 const uuid = "[0-9a-fA-F-]{36}";
 const routes: Record<string, RegExp[]> = {
+  DELETE: [/^reviewer\/session$/, /^mcp\/integrations\/[a-z][a-z0-9_-]{0,31}$/],
   GET: [
+    /^workspace\/access$/,
+    /^reviewer\/session$/,
+    /^runs$/,
     new RegExp(`^agent-versions/${uuid}/runs$`),
     /^knowledge\/documents$/,
     new RegExp(`^knowledge/documents/${uuid}$`),
@@ -23,6 +27,8 @@ const routes: Record<string, RegExp[]> = {
     new RegExp(`^runs/${uuid}(/events|/model-calls|/tool-calls)?$`),
   ],
   POST: [
+    /^mcp\/integrations\/[a-z][a-z0-9_-]{0,31}$/,
+    /^reviewer\/(session|invitation|account)$/,
     /^knowledge\/(documents|search)$/,
     /^mcp\/tools$/,
     /^policies$/,
@@ -59,12 +65,30 @@ async function proxy(
   // Next's internal URL can use localhost even when the browser uses 127.0.0.1.
   const browserUrl = new URL(request.url);
   browserUrl.host = request.headers.get("host") || browserUrl.host;
-  if (request.method !== "GET" && origin && origin !== browserUrl.origin) {
+  const expectedOrigin = process.env.FORGE_CONSOLE_ORIGIN || browserUrl.origin;
+  if (request.method !== "GET" && origin && origin !== expectedOrigin) {
     return NextResponse.json(
       {
         error: {
           code: "ORIGIN_REJECTED",
           message: "Use the local console to submit this request.",
+        },
+      },
+      { status: 403 },
+    );
+  }
+  const reviewerEndpoint = path.startsWith("reviewer/");
+  const sessionCookie = request.cookies.get("forge_reviewer_session");
+  if (
+    request.method !== "GET" &&
+    (sessionCookie || reviewerEndpoint) &&
+    !origin
+  ) {
+    return NextResponse.json(
+      {
+        error: {
+          code: "ORIGIN_REJECTED",
+          message: "Use the console to sign in and review.",
         },
       },
       { status: 403 },
@@ -79,6 +103,9 @@ async function proxy(
     const auth = request.headers.get("authorization");
     if (auth) headers.set("Authorization", auth);
   }
+  if (origin) headers.set("Origin", origin);
+  if (sessionCookie && !/^reviewer\/(invitation|account)$/.test(path))
+    headers.set("Cookie", `forge_reviewer_session=${sessionCookie.value}`);
   try {
     const upstream = new URL(
       `/api/v1/${path}`,
@@ -121,9 +148,14 @@ async function proxy(
       cache: "no-store",
       signal: AbortSignal.timeout(310_000),
     });
+    const sessionHeaders: Record<string, string> = {};
+    const setCookie = result.headers.get("set-cookie");
+    if (path === "reviewer/session" && setCookie)
+      sessionHeaders["Set-Cookie"] = setCookie;
     return new Response(await result.text(), {
       status: result.status,
       headers: {
+        ...sessionHeaders,
         "Content-Type": "application/json",
         "Cache-Control": "no-store",
         "X-Trace-ID": result.headers.get("X-Trace-ID") || "",
@@ -142,4 +174,4 @@ async function proxy(
     );
   }
 }
-export { proxy as GET, proxy as POST, proxy as PATCH };
+export { proxy as GET, proxy as POST, proxy as PATCH, proxy as DELETE };

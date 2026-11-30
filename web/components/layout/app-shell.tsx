@@ -18,7 +18,7 @@ import {
 import type { ReactNode } from "react";
 import { api } from "@/lib/api/forge";
 import { useWorkspace } from "./providers";
-import { Badge, Loading } from "../ui/shared";
+import { Badge, ErrorNotice, Loading } from "../ui/shared";
 const navigation = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/agents", label: "Agents", icon: Bot },
@@ -32,6 +32,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { workspace, workspaces, select, hydrated, storageWarning } =
     useWorkspace();
+  const access = useQuery({
+    queryKey: ["workspace-access"],
+    queryFn: api.workspaceAccess,
+  });
+  const signInRequired = access.data?.sign_in_required === true;
+  const session = useQuery({
+    queryKey: [workspace?.id, "reviewer-session"],
+    queryFn: () => api.reviewerSession(workspace!.id),
+    enabled: signInRequired && Boolean(workspace),
+    refetchInterval: 60_000,
+  });
+  const isAccessPage =
+    pathname === "/workspace" || pathname === "/reviewer/setup";
   const health = useQuery({
     queryKey: ["health"],
     queryFn: api.health,
@@ -143,10 +156,24 @@ export function AppShell({ children }: { children: ReactNode }) {
               this visit.
             </p>
           )}
-          {hydrated ? (
-            <div key={workspace?.id || "no-workspace"}>{children}</div>
-          ) : (
+          {!hydrated || (access.isPending && !isAccessPage) ? (
             <Loading label="Preparing your workspace…" />
+          ) : isAccessPage ? (
+            <div key={workspace?.id || "no-workspace"}>{children}</div>
+          ) : access.isError ? (
+            <ErrorNotice
+              error={access.error}
+              retry={() => void access.refetch()}
+            />
+          ) : signInRequired && workspace && session.isPending ? (
+            <Loading label="Checking workspace access…" />
+          ) : signInRequired &&
+            (session.isError || !session.data?.signed_in) ? (
+            <div className="notice">
+              <Link href="/workspace">Sign in to open a workspace</Link>
+            </div>
+          ) : (
+            <div key={workspace?.id || "no-workspace"}>{children}</div>
           )}
         </main>
         <footer className="footer">

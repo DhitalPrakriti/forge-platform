@@ -92,3 +92,12 @@ class DemoTicket(Base):
     title: Mapped[str] = mapped_column(String(200))
     details: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MCPIntegration(Base):
+    __tablename__ = "mcp_integrations"
+
+    organization_id: Mapped[UUID] = mapped_column(ForeignKey("organizations.id"), primary_key=True)
+    server: Mapped[str] = mapped_column(String(32), primary_key=True)
+    revision: Mapped[UUID]
+    encrypted_token: Mapped[str | None] = mapped_column(Text)

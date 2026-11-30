@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { MarkdownOutput } from "../ui/markdown-output";
+import { EventTimeline } from "./event-timeline";
 import { FollowUp } from "./follow-up";
 import { useEffect, useState } from "react";
 import {
@@ -148,7 +149,7 @@ export function RunDetailScreen({ runId }: { runId: string }) {
                   Cancel run
                 </Button>
               )}
-              {["FAILED", "TIMED_OUT"].includes(value.status) && (
+              {["FAILED", "TIMED_OUT", "CANCELLED"].includes(value.status) && (
                 <Button
                   variant="outline"
                   disabled={control.isPending}
@@ -221,14 +222,84 @@ export function RunDetailScreen({ runId }: { runId: string }) {
                 </strong>
                 <p className="mono">{value.error_code}</p>
                 <p>
-                  Inspect the model-call record below for the saved failure
-                  type.
+                  {value.error_code === "APPROVAL_EXPIRED"
+                    ? "The tool request expired before approval. Start a new test from this version, then review Tool approvals at the top of the run."
+                    : "Inspect the saved records below for failure details."}
                 </p>
               </div>
             </div>
           )}
           {active(value.status) && (
-            <Loading label="Run is active. Refreshing saved evidence every 2 seconds…" />
+            <Loading
+              label={
+                value.status === "WAITING_FOR_APPROVAL"
+                  ? "Action required: review the tool request below to continue."
+                  : "Run is active. Refreshing saved evidence every 2 seconds…"
+              }
+            />
+          )}
+          <ApprovalPanel
+            key={workspace.id + runId}
+            org={workspace.id}
+            runId={runId}
+            status={value.status}
+            automatic={value.execution_config.execution_mode === "queued"}
+          />
+          <Card title="Latest conversation">
+            <div className="conversation-message">
+              <strong>You</strong>
+              <p className="preserve output-text">{value.input.message}</p>
+            </div>
+            <div className="conversation-message" aria-live="polite">
+              <strong>Assistant</strong>
+              <MarkdownOutput
+                text={
+                  value.output?.message ??
+                  (value.status === "WAITING_FOR_APPROVAL"
+                    ? "Approve the tool request above to continue."
+                    : active(value.status)
+                      ? "Working on your response…"
+                      : "No answer was recorded. You can retry this run using the button above.")
+                }
+              />
+            </div>
+          </Card>
+          {value.status === "COMPLETED" && (
+            <FollowUp
+              key={value.id}
+              org={workspace.id}
+              runId={value.id}
+              versionId={value.agent_version_id}
+            />
+          )}
+          {Array.isArray(value.execution_config.conversation_history) &&
+            value.execution_config.conversation_history.length > 0 && (
+              <details>
+                <summary>Earlier messages</summary>
+                <Card title="Conversation history">
+                  {value.execution_config.conversation_history.map(
+                    (
+                      message: { role: string; content: string },
+                      index: number,
+                    ) => (
+                      <div className="conversation-message" key={index}>
+                        <strong>
+                          {message.role === "user" ? "You" : "Assistant"}
+                        </strong>
+                        <MarkdownOutput text={message.content} />
+                      </div>
+                    ),
+                  )}
+                </Card>
+              </details>
+            )}
+          {typeof value.execution_config.parent_run_id === "string" && (
+            <Link
+              className="back-link"
+              href={`/runs/${value.execution_config.parent_run_id}`}
+            >
+              View previous turn
+            </Link>
           )}
           <div className="summary-grid">
             <Card>
@@ -272,84 +343,16 @@ export function RunDetailScreen({ runId }: { runId: string }) {
               {value.execution_config.requested_model}.
             </p>
           )}
-          <div className="two-column">
-            <Card title="Input" subtitle="The message sent for this run.">
-              <p className="preserve output-text">{value.input.message}</p>
-            </Card>
-            <Card
-              title="Output"
-              subtitle="The saved response from the backend."
-            >
-              <MarkdownOutput
-                text={
-                  value.output?.message ??
-                  (active(value.status)
-                    ? "Waiting for a result…"
-                    : "No output was recorded.")
-                }
-              />
-            </Card>
-          </div>
-          {Array.isArray(value.execution_config.conversation_history) &&
-            value.execution_config.conversation_history.length > 0 && (
-              <Card title="Earlier messages">
-                {value.execution_config.conversation_history.map(
-                  (
-                    message: { role: string; content: string },
-                    index: number,
-                  ) => (
-                    <div className="conversation-message" key={index}>
-                      <strong>
-                        {message.role === "user" ? "You" : "Assistant"}
-                      </strong>
-                      <MarkdownOutput text={message.content} />
-                    </div>
-                  ),
-                )}
-              </Card>
-            )}
-          {typeof value.execution_config.parent_run_id === "string" && (
-            <Link
-              className="back-link"
-              href={`/runs/${value.execution_config.parent_run_id}`}
-            >
-              View previous turn
-            </Link>
-          )}
-          {value.status === "COMPLETED" && (
-            <FollowUp
-              key={value.id}
-              org={workspace.id}
-              runId={value.id}
-              versionId={value.agent_version_id}
-            />
-          )}
           <div className="inspector-grid">
-            <Card
-              title="Event timeline"
-              subtitle="Persisted events in sequence order."
-            >
+            <Card title="Event timeline">
               <ErrorNotice
                 error={events.error}
                 retry={() => void events.refetch()}
               />
               {events.isPending && <Loading />}
-              {events.data && !events.data.pages.flat().length && (
-                <p className="muted">No events have been recorded yet.</p>
+              {events.data && (
+                <EventTimeline events={events.data.pages.flat()} />
               )}
-              <ol className="timeline">
-                {events.data?.pages.flat().map((event) => (
-                  <li key={event.id}>
-                    <span className="timeline-dot" />
-                    <div className="timeline-heading">
-                      <strong>{event.event_type}</strong>
-                      <span className="mono">#{event.sequence_number}</span>
-                    </div>
-                    <p className="muted">{date(event.created_at)}</p>
-                    <JsonDetails value={event.payload} label="Event payload" />
-                  </li>
-                ))}
-              </ol>
               {events.hasNextPage && (
                 <Button
                   variant="outline"
@@ -429,13 +432,6 @@ export function RunDetailScreen({ runId }: { runId: string }) {
               ))}
             </Card>
           </div>
-          <ApprovalPanel
-            key={workspace.id + runId}
-            org={workspace.id}
-            runId={runId}
-            status={value.status}
-            automatic={value.execution_config.execution_mode === "queued"}
-          />
           <ToolCallInspector
             org={workspace.id}
             runId={runId}

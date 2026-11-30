@@ -10,11 +10,17 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FORGE_", env_file=".env", extra="ignore")
 
     environment: Literal["local", "test", "production"] = "local"
+    workspace_auth_required: bool = False
     database_url: SecretStr
     database_timeout_seconds: float = Field(default=3, gt=0, le=60)
 
     approval_reviewer_token: SecretStr | None = Field(default=None, min_length=32)
     approval_reviewer_id: UUID | None = None
+
+    reviewer_username: str = "reviewer"
+    reviewer_password_hash: SecretStr | None = None
+    reviewer_organization_id: UUID | None = None
+    reviewer_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     execution_mode: Literal["queued", "inline"] = "queued"
     redis_url: SecretStr = SecretStr("redis://127.0.0.1:6379/0")
@@ -30,7 +36,17 @@ class Settings(BaseSettings):
     model_timeout_seconds: float = Field(default=60, gt=0, le=300)
     model_max_output_tokens: int = Field(default=1024, ge=1, le=8192)
 
-    @field_validator("approval_reviewer_token", "approval_reviewer_id", mode="before")
+    @property
+    def requires_workspace_auth(self) -> bool:
+        return self.environment == "production" or self.workspace_auth_required
+
+    @field_validator(
+        "approval_reviewer_token",
+        "approval_reviewer_id",
+        "reviewer_password_hash",
+        "reviewer_organization_id",
+        mode="before",
+    )
     @classmethod
     def empty_reviewer_setting(cls, value):
         return None if value == "" else value

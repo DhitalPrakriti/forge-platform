@@ -1,0 +1,23 @@
+name: Local stack smoke test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start complete stack
+        run: ./start --demo
+      - name: Verify console and backend proxy
+        run: |
+          curl --fail http://localhost:3000 > /dev/null
+          curl --fail http://localhost:3000/api/forge/health/ready
+          curl --fail http://localhost:8000/api/v1/health/ready
+      - name: Container logs
+        if: failure()
+        run: docker compose --env-file /dev/null logs --no-color
+      - name: Stop disposable stack
+        if: always()
+        run: docker compose --env-file /dev/null down --volumes

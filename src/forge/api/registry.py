@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from forge.agents.schemas import (
@@ -14,38 +14,27 @@ from forge.agents.schemas import (
     VersionRead,
 )
 from forge.agents.service import RegistryService
+from forge.api.workspace_auth import Scope, require_workspace_provisioning
 from forge.core.errors import DomainError
 from forge.db.session import get_session
-
-
-def require_development_registry(request: Request) -> None:
-    if request.app.state.settings.environment == "production":
-        raise DomainError(
-            "REGISTRY_AUTH_REQUIRED",
-            "Registry requires authenticated membership in production.",
-            503,
-        )
-
-
-def organization_scope(
-    organization_id: Annotated[UUID, Header(alias="X-Organization-ID")],
-) -> UUID:
-    # Development context only: this header is NOT an authentication credential.
-    return organization_id
 
 
 def registry_service(session: Annotated[AsyncSession, Depends(get_session)]) -> RegistryService:
     return RegistryService(session)
 
 
-router = APIRouter(tags=["registry"], dependencies=[Depends(require_development_registry)])
+router = APIRouter(tags=["registry"])
 Service = Annotated[RegistryService, Depends(registry_service)]
-Scope = Annotated[UUID, Depends(organization_scope)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
 
 
-@router.post("/organizations", response_model=OrganizationRead, status_code=201)
+@router.post(
+    "/organizations",
+    response_model=OrganizationRead,
+    status_code=201,
+    dependencies=[Depends(require_workspace_provisioning)],
+)
 async def create_organization(payload: OrganizationCreate, service: Service):
     return await service.create_organization(payload)
 

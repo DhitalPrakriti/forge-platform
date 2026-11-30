@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 // Integration tests require the migrated local/test backend using FORGE_MODEL_BACKEND=fake.
-// Each test creates its own organization. Existing user data is never deleted or changed.
+// Most tests create their own organization. Approval tests use an explicitly configured disposable reviewer workspace.
 async function workspace(page: Page, label = "Browser test") {
   await page.goto("/workspace");
   await page.getByLabel("Workspace name").fill(label);
@@ -11,10 +11,13 @@ async function workspace(page: Page, label = "Browser test") {
     .click();
   await expect(page).toHaveURL(/\/agents$/);
 }
-async function version(page: Page) {
+async function version(
+  page: Page,
+  slug = `review-assistant-${crypto.randomUUID()}`,
+) {
   await page.goto("/agents/new");
   await page.getByLabel("Agent name").fill("Review assistant");
-  await page.getByLabel("Agent slug").fill("review-assistant");
+  await page.getByLabel("Agent slug").fill(slug);
   await page
     .getByLabel("Description (optional)")
     .fill("A local browser test agent.");
@@ -80,7 +83,7 @@ test("create, run, inspect, clone, archive, and switch workspaces", async ({
   await expect(
     page.getByRole("heading", { name: "Event timeline" }),
   ).toBeVisible();
-  await expect(page.locator(".timeline")).toContainText("COMPLETED");
+  await expect(page.locator(".timeline")).toContainText("Run completed");
   await expect(page.getByText("forge-fake-v1", { exact: true })).toBeVisible();
   const runUrl = page.url();
   const runId = runUrl.split("/").at(-1)!;
@@ -129,7 +132,7 @@ test("create, run, inspect, clone, archive, and switch workspaces", async ({
   await workspace(page, "Other workspace");
   await expect(page.getByText("Your next agent starts here.")).toBeVisible();
   await page.goto("/runs");
-  await expect(page.getByText("No runs opened yet")).toBeVisible();
+  await expect(page.getByText("No runs on this page")).toBeVisible();
   await page.goto(runUrl);
   await expect(page.locator(".error-notice")).toContainText("not found");
   const selected = await page.getByLabel("Active workspace").inputValue();
@@ -203,10 +206,11 @@ test("workspace validation and duplicate agent errors are visible", async ({
     page.getByText("Enter a valid organization UUID."),
   ).toBeVisible();
   await workspace(page);
-  await version(page);
+  const slug = `review-assistant-${crypto.randomUUID()}`;
+  await version(page, slug);
   await page.goto("/agents/new");
   await page.getByLabel("Agent name").fill("Duplicate");
-  await page.getByLabel("Agent slug").fill("review-assistant");
+  await page.getByLabel("Agent slug").fill(slug);
   await page
     .getByRole("button", { name: "Create agent & add version" })
     .click();
@@ -270,7 +274,7 @@ test("active runs poll to failure and unknown cost stays unavailable", async ({
     "MODEL_PROVIDER_ERROR",
     { timeout: 7000 },
   );
-  await expect(page.getByText("No output was recorded.")).toBeVisible();
+  await expect(page.getByText(/No answer was recorded/)).toBeVisible();
   await expect(page.locator(".cost-value")).toHaveText("Not available");
   expect(reads).toBeGreaterThanOrEqual(2);
 });
@@ -378,12 +382,18 @@ test("register tools, clone permissions, create a demo ticket, and inspect the c
 test("refund policy, human approval, and automatic worker continuation", async ({
   page,
 }, testInfo) => {
-  const token = process.env.FORGE_APPROVAL_REVIEWER_TOKEN;
+  const password = process.env.FORGE_TEST_REVIEWER_PASSWORD;
+  const reviewerOrg = process.env.FORGE_TEST_REVIEWER_ORGANIZATION_ID;
   test.skip(
-    !token,
-    "Configure the local API reviewer token for this approval integration test.",
+    !password || !reviewerOrg,
+    "Configure a disposable reviewer workspace and password for this test.",
   );
-  await workspace(page, "Refund review");
+  await page.goto("/workspace");
+  await page.getByLabel("Organization ID").fill(reviewerOrg!);
+  await page
+    .getByRole("button", { name: "Connect workspace", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/agents$/);
   const initial = await version(page);
   await page.goto("/tools");
   await page.getByText("Add built-in capabilities", { exact: true }).click();
@@ -422,7 +432,16 @@ test("refund policy, human approval, and automatic worker continuation", async (
       name: "Simulated USD 425.00 refund to cust_001",
     }),
   ).toBeVisible();
-  await page.getByLabel("Local reviewer credential").fill(token!);
+  await page
+    .getByLabel("Reviewer username")
+    .fill(process.env.FORGE_TEST_REVIEWER_USERNAME || "reviewer");
+  await page.getByLabel("Reviewer password").fill(password!);
+  await page
+    .getByRole("button", { name: "Sign in as reviewer", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Sign out", exact: true }),
+  ).toBeVisible();
   await page
     .getByLabel("Decision reason")
     .fill("Reviewed exact demo amount and customer.");
@@ -541,12 +560,10 @@ test("follow-up conversation keeps earlier messages and run links", async ({
   await page.getByLabel("Follow-up message").fill("Explain the next step.");
   await page.getByRole("button", { name: "Send follow-up" }).click();
   await expect(page).not.toHaveURL(parentUrl);
+  await page.getByText("Earlier messages", { exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Earlier messages" }),
-  ).toBeVisible();
-  await expect(page.locator(".conversation-message").first()).toContainText(
-    "My project is named FORGE.",
-  );
+    page.locator("details .conversation-message").first(),
+  ).toHaveText(/My project is named FORGE\./);
   await expect(
     page.getByRole("link", { name: "View previous turn" }),
   ).toHaveAttribute("href", new URL(parentUrl).pathname);
@@ -561,13 +578,19 @@ test("follow-up conversation keeps earlier messages and run links", async ({
 test("discover MCP tool, bind a version, approve and inspect a real tool result", async ({
   page,
 }, testInfo) => {
-  const token = process.env.FORGE_APPROVAL_REVIEWER_TOKEN;
+  const password = process.env.FORGE_TEST_REVIEWER_PASSWORD;
+  const reviewerOrg = process.env.FORGE_TEST_REVIEWER_ORGANIZATION_ID;
   const server = process.env.FORGE_TEST_MCP_SERVER;
   test.skip(
-    !token || !server,
+    !password || !reviewerOrg || !server,
     "Configure example MCP server and local reviewer.",
   );
-  await workspace(page, "MCP review");
+  await page.goto("/workspace");
+  await page.getByLabel("Organization ID").fill(reviewerOrg!);
+  await page
+    .getByRole("button", { name: "Connect workspace", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/agents$/);
   const initial = await version(page);
   await page.goto("/tools");
   await page.getByText("Connect an MCP server", { exact: true }).click();
@@ -616,7 +639,16 @@ test("discover MCP tool, bind a version, approve and inspect a real tool result"
       name: "External MCP call: code / inspect_code",
     }),
   ).toBeVisible();
-  await page.getByLabel("Local reviewer credential").fill(token!);
+  await page
+    .getByLabel("Reviewer username")
+    .fill(process.env.FORGE_TEST_REVIEWER_USERNAME || "reviewer");
+  await page.getByLabel("Reviewer password").fill(password!);
+  await page
+    .getByRole("button", { name: "Sign in as reviewer", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Sign out", exact: true }),
+  ).toBeVisible();
   await page
     .getByLabel("Decision reason")
     .fill("Allow the local server to inspect this pasted code.");

@@ -7,8 +7,10 @@ import { loadRunIds, loadWorkspaces, rememberRun } from "@/lib/storage";
 import { cost } from "@/lib/utils";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 describe("forms and local context", () => {
-  it("explains an invalid workspace UUID before sending a request", async () => {
-    const fetch = vi.fn();
+  it("explains an invalid workspace UUID before submitting", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ sign_in_required: false }));
     vi.stubGlobal("fetch", fetch);
     render(
       <Providers>
@@ -22,21 +24,29 @@ describe("forms and local context", () => {
     expect(
       await screen.findByText("Enter a valid organization UUID."),
     ).toBeInTheDocument();
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+      "/api/forge/workspace/access",
+    ]);
   });
-  it("shows required workspace fields without calling the server", async () => {
-    const fetch = vi.fn();
+  it("shows required workspace fields without submitting", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ sign_in_required: false }));
     vi.stubGlobal("fetch", fetch);
     render(
       <Providers>
         <WorkspaceScreen />
       </Providers>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create workspace" }),
+    );
     await waitFor(() =>
       expect(screen.getByText("Enter a name.")).toBeVisible(),
     );
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+      "/api/forge/workspace/access",
+    ]);
   });
   it("accepts UUID values and rejects the header name", () => {
     expect(

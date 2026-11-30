@@ -36,9 +36,9 @@ class DurabilityService:
 
     async def retry(self, org, run_id, key, adapter, settings):
         run = await self.runs.get(org, run_id)
-        if run.status not in {"FAILED", "TIMED_OUT"}:
+        if run.status not in {"FAILED", "TIMED_OUT", "CANCELLED"}:
             raise DomainError(
-                "RUN_NOT_RETRYABLE", "Only failed or timed-out runs can be retried.", 409
+                "RUN_NOT_RETRYABLE", "Only failed, timed-out or cancelled runs can be retried.", 409
             )
         unsafe = await self.session.scalar(
             select(ToolCall.id)

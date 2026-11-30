@@ -33,6 +33,10 @@ class RunService:
         self.session = session
         self.repository = RunRepository(session)
 
+    async def workspace_runs(self, organization_id: UUID, limit: int, offset: int):
+        await ToolRegistry(self.session).organization(organization_id)
+        return await self.repository.workspace_runs(organization_id, limit, offset)
+
     async def version_runs(self, organization_id: UUID, version_id: UUID, limit: int, offset: int):
         if await RegistryRepository(self.session).version(organization_id, version_id) is None:
             raise DomainError("VERSION_NOT_FOUND", "Version not found.", 404)

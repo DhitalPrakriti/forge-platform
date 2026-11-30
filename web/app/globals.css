@@ -981,41 +981,61 @@ pre {
   padding: 0 0 0 10px;
 }
 .timeline li {
-  border-left: 1px solid #e1e8e4;
-  padding: 0 0 23px 23px;
+  border-left: 1px solid #dce5df;
+  padding: 0 0 14px 16px;
   position: relative;
 }
 .timeline li:last-child {
-  border: 0;
+  border-left-color: transparent;
   padding-bottom: 0;
 }
 .timeline-dot {
   position: absolute;
-  top: 5px;
+  top: 7px;
   left: -4px;
   width: 7px;
   height: 7px;
   background: #68947d;
   border-radius: 50%;
-  outline: 5px solid white;
+  outline: 4px solid white;
+}
+.timeline li[data-event="CHECKPOINT"] .timeline-dot {
+  background: #a2ada6;
+}
+.timeline li[data-event="WAITING_FOR_APPROVAL"] .timeline-dot,
+.timeline li[data-event="RETRYING"] .timeline-dot {
+  background: #a56b23;
+}
+.timeline li[data-event="FAILED"] .timeline-dot,
+.timeline li[data-event="TIMED_OUT"] .timeline-dot {
+  background: #ab4949;
 }
 .timeline-heading {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  align-items: center;
+  align-items: baseline;
+  gap: 2px 12px;
+  font-size: 13px;
+}
+.timeline-heading time {
+  color: #566674;
   font-size: 11px;
-  color: #51675a;
+  font-variant-numeric: tabular-nums;
 }
-.timeline-heading .mono {
-  color: #9ba79f;
-  font-size: 10px;
-}
-.timeline .muted {
-  margin-top: 5px;
-  font-size: 10px;
+.timeline-description {
+  margin: 3px 0 0;
+  color: #566674;
+  font-size: 12px;
+  line-height: 1.45;
 }
 .timeline .json-details {
-  margin-top: 5px;
+  margin-top: 0;
+}
+.timeline .json-details summary {
+  cursor: pointer;
+  color: #51675a;
+  padding: 3px 0;
 }
 .model-call + .model-call {
   margin-top: 20px;

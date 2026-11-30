@@ -24,6 +24,32 @@ const json = (body: unknown): RequestInit => ({
 });
 const id = encodeURIComponent;
 export const api = {
+  workspaceAccess: () =>
+    request<{ sign_in_required: boolean }>("/workspace/access"),
+  reviewerInvitation: (invitation: string) =>
+    request<{ organization_id: string; organization_name: string }>(
+      "/reviewer/invitation",
+      undefined,
+      json({ invitation }),
+    ),
+  createReviewer: (invitation: string, username: string, password: string) =>
+    request<{ organization_id: string; username: string }>(
+      "/reviewer/account",
+      undefined,
+      json({ invitation, username, password }),
+    ),
+  reviewerSession: (org: string) =>
+    request<{
+      configured: boolean;
+      signed_in: boolean;
+      username: string | null;
+    }>("/reviewer/session", org),
+  signInReviewer: (org: string, username: string, password: string) =>
+    request("/reviewer/session", org, json({ username, password })),
+  signOutReviewer: (org: string) =>
+    request("/reviewer/session", org, { method: "DELETE" }),
+  runs: (org: string, offset = 0) =>
+    request<Run[]>(`/runs?limit=20&offset=${offset}`, org),
   versionRuns: (org: string, versionId: string, offset = 0, limit = 20) =>
     request<Run[]>(
       `/agent-versions/${id(versionId)}/runs?limit=${limit}&offset=${offset}`,
@@ -46,7 +72,25 @@ export const api = {
     ),
 
   modelHealth: (org: string) => request<ModelHealth[]>("/models/health", org),
-  mcpServers: (org: string) => request<{ name: string }[]>("/mcp/servers", org),
+  mcpServers: (org: string) =>
+    request<
+      {
+        name: string;
+        label?: string;
+        token_label?: string;
+        workspace_managed?: boolean;
+        requires_token?: boolean;
+        connected?: boolean;
+      }[]
+    >("/mcp/servers", org),
+  connectMcp: (org: string, server: string, token: string) =>
+    request(
+      `/mcp/integrations/${id(server)}`,
+      org,
+      json({ token: token || null }),
+    ),
+  disconnectMcp: (org: string, server: string) =>
+    request(`/mcp/integrations/${id(server)}`, org, { method: "DELETE" }),
   discoverMcp: (org: string, server: string) =>
     request<MCPDiscoveredTool[]>(`/mcp/servers/${id(server)}/tools`, org),
   registerMcp: (org: string, server: string, tool: MCPDiscoveredTool) =>
@@ -76,16 +120,13 @@ export const api = {
     approvalId: string,
     verdict: "approve" | "deny",
     reason: string,
-    token: string,
   ) =>
     request<Approval>(`/approvals/${id(approvalId)}/${verdict}`, org, {
       ...json({ reason }),
-      headers: { Authorization: `Bearer ${token}` },
     }),
-  resumeRun: (org: string, runId: string, token: string) =>
+  resumeRun: (org: string, runId: string) =>
     request<Run>(`/runs/${id(runId)}/resume`, org, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
     }),
   tools: (org: string) => request<Tool[]>("/tools?limit=100", org),
   registerTool: (org: string, name: ToolName) =>
