@@ -65,3 +65,22 @@ test("shows a one-time private setup instruction when unconfigured", async () =>
   show();
   expect(await screen.findByText("./reviewer-account")).toBeVisible();
 });
+
+test("reveals and hides the typed password without submitting the form", async () => {
+  vi.spyOn(api, "reviewerSession").mockResolvedValue({
+    configured: true,
+    signed_in: false,
+    username: null,
+  });
+  const login = vi.spyOn(api, "signInReviewer");
+  show();
+  const password = await screen.findByLabelText("Reviewer password");
+  fireEvent.change(password, { target: { value: "disposable-password" } });
+  expect(password).toHaveAttribute("type", "password");
+  fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+  expect(password).toHaveAttribute("type", "text");
+  expect(password).toHaveValue("disposable-password");
+  fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+  expect(password).toHaveAttribute("type", "password");
+  expect(login).not.toHaveBeenCalled();
+});

@@ -1719,3 +1719,115 @@ tbody tr:hover {
 .version-navigation .back-link {
   margin-bottom: 0;
 }
+
+.workspace-access-panel {
+  display: grid;
+  gap: 20px;
+  max-width: 560px;
+}
+
+.workspace-invitation-note {
+  margin-top: 20px;
+}
+
+.password-input {
+  position: relative;
+}
+
+.password-input input {
+  width: 100%;
+  padding-inline-end: 52px;
+}
+
+.password-input button {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 4px;
+  margin-block: auto;
+  width: 44px;
+  height: 36px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.password-input button:hover {
+  background: #edf3f0;
+}
+
+.overview-summary-link {
+  display: grid;
+  min-width: 0;
+  border-radius: 12px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.overview-summary-link:hover .card {
+  border-color: var(--primary);
+}
+
+.overview-summary-link .muted {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.overview-section {
+  scroll-margin-top: 90px;
+}
+
+.customer-demo {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 32px 20px;
+}
+
+.customer-demo iframe {
+  display: block;
+  width: min(100%, 440px);
+  height: 560px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  margin-top: 24px;
+}
+
+.customer-chat {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(120px, 1fr) auto auto;
+  padding: 18px;
+  gap: 12px;
+  background: white;
+}
+
+.customer-chat h1 {
+  font-size: 22px;
+}
+
+.customer-chat-log {
+  overflow: auto;
+  max-height: 58vh;
+  overflow-wrap: anywhere;
+}
+
+.customer-chat-turn p {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #eff5f1;
+  white-space: pre-wrap;
+}
+
+.customer-chat-form {
+  display: flex;
+  gap: 8px;
+}
+
+.customer-chat-form input {
+  flex: 1;
+  min-width: 0;
+}

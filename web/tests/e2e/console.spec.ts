@@ -753,3 +753,61 @@ test("upload knowledge, preview sources, bind a version and search through Tool 
     page.getByText(/Monday opening hours are 9am/).first(),
   ).toBeVisible();
 });
+
+test("overview links navigate and removed agents can be restored without losing runs", async ({
+  page,
+}) => {
+  await workspace(page, "Agent lifecycle");
+  await page.goto("/");
+  await page.getByRole("link", { name: /backend readiness/i }).click();
+  await expect(page).toHaveURL(/#backend-status$/);
+  await page.getByRole("link", { name: /current runtime/i }).click();
+  await expect(page).toHaveURL(/#model-availability$/);
+  await page.getByRole("link", { name: /view active agents/i }).click();
+  await expect(page).toHaveURL(/\/agents$/);
+
+  const versionUrl = await version(page);
+  const versionId = versionUrl.split("/").at(-1)!;
+  const agentUrl = versionUrl.split("/versions/")[0];
+  await page.getByRole("link", { name: "Test version" }).click();
+  await page
+    .getByLabel("Message", { exact: true })
+    .fill("Keep this run in history.");
+  await page.getByRole("button", { name: "Run agent", exact: true }).click();
+  await expect(page.locator(".metadata-strip")).toContainText("COMPLETED");
+  const runUrl = page.url();
+  const org = await page.getByLabel("Active workspace").inputValue();
+
+  await page.goto(agentUrl);
+  await page.getByRole("button", { name: "Remove agent" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("button", { name: "Remove agent" }).click();
+  await expect(page).toHaveURL(/\/agents$/);
+  await expect(
+    page.getByRole("heading", { name: "Active agents" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open Review assistant" }),
+  ).toHaveCount(0);
+  const rejected = await page.request.post("/api/forge/runs", {
+    headers: {
+      "X-Organization-ID": org,
+      "Idempotency-Key": crypto.randomUUID(),
+    },
+    data: {
+      agent_version_id: versionId,
+      input: { message: "Should not start." },
+    },
+  });
+  expect(rejected.status()).toBe(409);
+  await page.goto(runUrl);
+  await expect(page.locator(".metadata-strip")).toContainText("COMPLETED");
+
+  await page.goto("/agents");
+  await page.getByRole("button", { name: "Removed", exact: true }).click();
+  await page.getByRole("link", { name: "Open Review assistant" }).click();
+  await page.getByRole("button", { name: "Restore agent" }).click();
+  await expect(
+    page.getByRole("button", { name: "Remove agent" }),
+  ).toBeVisible();
+});

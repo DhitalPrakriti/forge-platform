@@ -29,6 +29,13 @@ const navigation = [
 ];
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  if (pathname.startsWith("/embed/") || pathname.startsWith("/demo/"))
+    return children;
+  return <ConsoleShell>{children}</ConsoleShell>;
+}
+
+function ConsoleShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const router = useRouter();
   const { workspace, workspaces, select, hydrated, storageWarning } =
     useWorkspace();
@@ -91,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
         <div className="sidebar-bottom">
           <span className="status-dot" />
-          Local development<span className="mono">v0.1</span>
+          FORGE<span className="mono">v0.1</span>
         </div>
       </aside>
       <div className="main-column">
@@ -127,16 +134,18 @@ export function AppShell({ children }: { children: ReactNode }) {
                   ? "API unavailable"
                   : "API ready"}
             </span>
-            <Badge>LOCAL</Badge>
-            <a
-              href="http://127.0.0.1:8000/docs"
-              target="_blank"
-              rel="noreferrer"
-              className="docs-link"
-            >
-              API docs
-              <ArrowUpRight size={14} />
-            </a>
+            {!signInRequired && <Badge>LOCAL</Badge>}
+            {!signInRequired && (
+              <a
+                href="http://127.0.0.1:8000/docs"
+                target="_blank"
+                rel="noreferrer"
+                className="docs-link"
+              >
+                API docs
+                <ArrowUpRight size={14} />
+              </a>
+            )}
           </div>
         </div>
         <main id="main" className="main-content">
@@ -148,7 +157,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 (item) => item.href !== "/" && pathname.startsWith(item.href),
               )?.label || "Overview"}
             </strong>
-            <span className="context-environment">Development workspace</span>
+            {workspace && (
+              <span className="context-environment">{workspace.name}</span>
+            )}
           </div>
           {storageWarning && (
             <p role="status" className="notice">

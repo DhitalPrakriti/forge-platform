@@ -4,8 +4,14 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 const uuid = "[0-9a-fA-F-]{36}";
 const routes: Record<string, RegExp[]> = {
-  DELETE: [/^reviewer\/session$/, /^mcp\/integrations\/[a-z][a-z0-9_-]{0,31}$/],
+  DELETE: [
+    /^reviewer\/session$/,
+    /^mcp\/integrations\/[a-z][a-z0-9_-]{0,31}$/,
+    new RegExp(`^agent-versions/${uuid}/publication$`),
+  ],
   GET: [
+    new RegExp(`^agent-versions/${uuid}/publication$`),
+    new RegExp(`^public/chat/${uuid}(/${uuid})?$`),
     /^workspace\/access$/,
     /^reviewer\/session$/,
     /^runs$/,
@@ -27,6 +33,9 @@ const routes: Record<string, RegExp[]> = {
     new RegExp(`^runs/${uuid}(/events|/model-calls|/tool-calls)?$`),
   ],
   POST: [
+    new RegExp(`^agent-versions/${uuid}/publication$`),
+    new RegExp(`^public/chat/${uuid}$`),
+    /^workspace\/session$/,
     /^mcp\/integrations\/[a-z][a-z0-9_-]{0,31}$/,
     /^reviewer\/(session|invitation|account)$/,
     /^knowledge\/(documents|search)$/,
@@ -42,7 +51,7 @@ const routes: Record<string, RegExp[]> = {
     /^runs$/,
     new RegExp(`^runs/${uuid}/(cancel|retry)$`),
   ],
-  PATCH: [new RegExp(`^tools/${uuid}$`)],
+  PATCH: [new RegExp(`^tools/${uuid}$`), new RegExp(`^agents/${uuid}$`)],
 };
 async function proxy(
   request: NextRequest,
@@ -77,11 +86,12 @@ async function proxy(
       { status: 403 },
     );
   }
-  const reviewerEndpoint = path.startsWith("reviewer/");
+  const signInEndpoint =
+    path.startsWith("reviewer/") || path === "workspace/session";
   const sessionCookie = request.cookies.get("forge_reviewer_session");
   if (
     request.method !== "GET" &&
-    (sessionCookie || reviewerEndpoint) &&
+    (sessionCookie || signInEndpoint) &&
     !origin
   ) {
     return NextResponse.json(
@@ -114,7 +124,11 @@ async function proxy(
     upstream.search = request.nextUrl.search;
     let body: string | undefined;
     if (request.method !== "GET") {
-      if (path === "knowledge/documents" && request.body) {
+      if (
+        (path === "knowledge/documents" || path.startsWith("public/chat/")) &&
+        request.body
+      ) {
+        const chat = path.startsWith("public/chat/");
         const reader = request.body.getReader();
         const chunks: Uint8Array[] = [];
         let size = 0;
@@ -122,13 +136,15 @@ async function proxy(
           const { done, value } = await reader.read();
           if (done) break;
           size += value.byteLength;
-          if (size > 4_010_000) {
+          if (size > (chat ? 8192 : 4_010_000)) {
             await reader.cancel();
             return NextResponse.json(
               {
                 error: {
-                  code: "DOCUMENT_TOO_LARGE",
-                  message: "Upload must be at most 3 MB.",
+                  code: chat ? "MESSAGE_TOO_LARGE" : "DOCUMENT_TOO_LARGE",
+                  message: chat
+                    ? "Send a shorter message."
+                    : "Upload must be at most 3 MB.",
                 },
               },
               { status: 413 },
@@ -150,7 +166,10 @@ async function proxy(
     });
     const sessionHeaders: Record<string, string> = {};
     const setCookie = result.headers.get("set-cookie");
-    if (path === "reviewer/session" && setCookie)
+    if (
+      (path === "reviewer/session" || path === "workspace/session") &&
+      setCookie
+    )
       sessionHeaders["Set-Cookie"] = setCookie;
     return new Response(await result.text(), {
       status: result.status,

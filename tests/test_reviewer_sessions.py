@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -7,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from forge.agents.models import Organization
 from forge.api import reviewer_sessions as auth
 from forge.api.approvals import Reviewer
 from forge.api.workspace_auth import Scope
@@ -162,3 +164,30 @@ def test_workspace_auth_checks_session_scope_origin_and_revocation(setup):
     assert client.delete("/reviewer/session").status_code == 200
     assert not redis.data
     assert client.get("/workspace-data").status_code == 401
+
+
+def test_workspace_login_uses_slug_without_organization_header(setup):
+    client, settings, _ = setup
+    settings.workspace_auth_required = True
+    org = Organization(
+        id=settings.reviewer_organization_id,
+        name="Forge Development",
+        slug="forge-development",
+        created_at=datetime.now(UTC),
+    )
+    session = client.app.dependency_overrides[get_session]()
+    del client.headers["X-Organization-ID"]
+    payload = {"workspace": org.slug, "username": "reviewer", "password": "correct-test-password"}
+    assert client.post("/workspace/session", json=payload).status_code == 401
+    session.scalar.side_effect = [org, None, org, None, None]
+    rejected = client.post("/workspace/session", json={**payload, "password": "incorrect"})
+    assert rejected.status_code == 401
+    assert rejected.json()["error"]["message"] == "Invalid workspace, username, or password."
+    assert client.cookies.get(auth.COOKIE) is None
+    response = client.post("/workspace/session", json=payload)
+    assert response.status_code == 200
+    assert response.json()["slug"] == org.slug
+    assert response.json()["id"] == str(org.id)
+    assert (
+        client.get("/workspace-data", headers={"X-Organization-ID": str(org.id)}).status_code == 200
+    )

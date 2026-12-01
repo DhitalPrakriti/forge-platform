@@ -3,11 +3,9 @@ import { ReviewerSignIn } from "../approvals/reviewer-sign-in";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Building2, Link2 } from "lucide-react";
 import { api } from "@/lib/api/forge";
-import { ApiError } from "@/lib/api/client";
 import {
   identitySchema,
   organizationIdSchema,
@@ -15,11 +13,12 @@ import {
 } from "@/lib/schemas";
 import { useWorkspace } from "../layout/providers";
 import { Button } from "../ui/button";
-import { Card, ErrorNotice, Field, PageHeading } from "../ui/shared";
+import { Card, ErrorNotice, Field, Loading, PageHeading } from "../ui/shared";
+import { WorkspaceAccessScreen } from "./workspace-access-screen";
+
 export function WorkspaceScreen() {
   const { workspace, connect } = useWorkspace();
   const router = useRouter();
-  const [signInOrg, setSignInOrg] = useState<string | null>(null);
   const access = useQuery({
     queryKey: ["workspace-access"],
     queryFn: api.workspaceAccess,
@@ -42,31 +41,23 @@ export function WorkspaceScreen() {
   });
   const existing = useMutation({
     mutationFn: api.organization,
-    onError: (error, id) => {
-      if (
-        protectedWorkspace &&
-        error instanceof ApiError &&
-        error.status === 401
-      ) {
-        setSignInOrg(id);
-        existing.reset();
-      }
-    },
     onSuccess: (org) => {
       connect(org);
       router.push("/agents");
     },
   });
+  if (access.isPending) return <Loading label="Checking workspace settings…" />;
+  if (access.isError)
+    return (
+      <ErrorNotice error={access.error} retry={() => void access.refetch()} />
+    );
+  if (protectedWorkspace) return <WorkspaceAccessScreen />;
   return (
     <>
       <PageHeading
         eyebrow="YOUR WORKSPACE"
         title={workspace ? "Workspace settings" : "A home for your agents."}
-        description={
-          protectedWorkspace
-            ? "Choose a workspace and sign in to access its agents and runs."
-            : "Choose an organization once. FORGE fills in the organization ID for every request after that."
-        }
+        description="Connect a development workspace to manage its agents."
       />
       {workspace && (
         <div className="notice">
@@ -77,23 +68,16 @@ export function WorkspaceScreen() {
           </div>
         </div>
       )}
-      {workspace && workspace.id !== signInOrg && (
+      {workspace && (
         <Card
-          title={protectedWorkspace ? "Workspace access" : "Reviewer access"}
-          subtitle={
-            protectedWorkspace
-              ? undefined
-              : "Sign in once to review sensitive actions in this workspace."
-          }
+          title="Reviewer access"
+          subtitle="Sign in once to review sensitive actions in this workspace."
         >
-          <ReviewerSignIn
-            org={workspace.id}
-            workspaceAccess={protectedWorkspace}
-          />
+          <ReviewerSignIn org={workspace.id} />
         </Card>
       )}
       <div className="two-column">
-        {access.data && !protectedWorkspace && (
+        {access.data && (
           <Card
             title="Create a workspace"
             subtitle="Start fresh with an organization in your local database."
@@ -143,17 +127,10 @@ export function WorkspaceScreen() {
         )}
         <Card
           title="Connect an existing workspace"
-          subtitle={
-            protectedWorkspace
-              ? "Enter the workspace ID provided by your operator."
-              : "Already created an organization in Swagger? Use its returned id."
-          }
+          subtitle="Enter the ID for an existing development workspace."
         >
           <form
-            onSubmit={connectForm.handleSubmit(({ id }) => {
-              setSignInOrg(null);
-              existing.mutate(id);
-            })}
+            onSubmit={connectForm.handleSubmit(({ id }) => existing.mutate(id))}
             className="form-stack"
             noValidate
           >
@@ -181,24 +158,9 @@ export function WorkspaceScreen() {
               {existing.isPending ? "Checking workspace…" : "Connect workspace"}
             </Button>
           </form>
-          {signInOrg && (
-            <ReviewerSignIn
-              key={signInOrg}
-              org={signInOrg}
-              workspaceAccess
-              onSignIn={() => existing.mutate(signInOrg)}
-            />
-          )}
-          {!protectedWorkspace && (
-            <div className="inset-note">
-              The API verifies this workspace exists before connecting. Recent
-              workspaces are remembered in this browser.
-            </div>
-          )}
         </Card>
       </div>
-      <ErrorNotice error={access.error} retry={() => void access.refetch()} />
-      {access.data && !protectedWorkspace && (
+      {access.data && (
         <p className="subtle-note">
           Workspace sign-in is disabled in this development environment.
         </p>

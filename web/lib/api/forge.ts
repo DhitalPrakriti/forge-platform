@@ -24,8 +24,41 @@ const json = (body: unknown): RequestInit => ({
 });
 const id = encodeURIComponent;
 export const api = {
+  publication: (org: string, versionId: string) =>
+    request<{ enabled: boolean; publication_id: string | null }>(
+      `/agent-versions/${id(versionId)}/publication`,
+      org,
+    ),
+  publish: (org: string, versionId: string, title: string) =>
+    request<{ publication_id: string }>(
+      `/agent-versions/${id(versionId)}/publication`,
+      org,
+      json({ title }),
+    ),
+  unpublish: (org: string, versionId: string) =>
+    request(`/agent-versions/${id(versionId)}/publication`, org, {
+      method: "DELETE",
+    }),
+  chatInfo: (publicationId: string) =>
+    request<{ title: string }>(`/public/chat/${id(publicationId)}`),
+  sendChat: (publicationId: string, message: string) =>
+    request<{ receipt: string }>(
+      `/public/chat/${id(publicationId)}`,
+      undefined,
+      json({ message }),
+    ),
+  chatResult: (publicationId: string, receipt: string) =>
+    request<{ status: "pending" | "completed" | "failed"; reply?: string }>(
+      `/public/chat/${id(publicationId)}/${id(receipt)}`,
+    ),
   workspaceAccess: () =>
     request<{ sign_in_required: boolean }>("/workspace/access"),
+  signInWorkspace: (workspace: string, username: string, password: string) =>
+    request<Organization>(
+      "/workspace/session",
+      undefined,
+      json({ workspace, username, password }),
+    ),
   reviewerInvitation: (invitation: string) =>
     request<{ organization_id: string; organization_name: string }>(
       "/reviewer/invitation",
@@ -143,10 +176,15 @@ export const api = {
     request<Organization>("/organizations", undefined, json(body)),
   organization: (org: string) =>
     request<Organization>("/organizations/current", org),
-  agents: (org: string, offset = 0) =>
-    request<Agent[]>(`/agents?limit=20&offset=${offset}`, org),
+  agents: (org: string, offset = 0, status: Agent["status"] = "ACTIVE") =>
+    request<Agent[]>(`/agents?limit=20&offset=${offset}&status=${status}`, org),
   agent: (org: string, agentId: string) =>
     request<Agent>(`/agents/${id(agentId)}`, org),
+  setAgentStatus: (org: string, agentId: string, status: Agent["status"]) =>
+    request<Agent>(`/agents/${id(agentId)}`, org, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
   createAgent: (
     org: string,
     body: { name: string; slug: string; description: string },

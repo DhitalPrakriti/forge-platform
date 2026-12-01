@@ -17,7 +17,7 @@ describe("forms and local context", () => {
         <WorkspaceScreen />
       </Providers>,
     );
-    fireEvent.change(screen.getByLabelText("Organization ID"), {
+    fireEvent.change(await screen.findByLabelText("Organization ID"), {
       target: { value: "X-Organization-ID" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Connect workspace" }));

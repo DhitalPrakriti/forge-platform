@@ -323,7 +323,9 @@ manual approval. This is an operator trust policy, not production login or RBAC.
 
 Set `FORGE_WORKSPACE_AUTH_REQUIRED=true` in root `.env` and run `./start`.
 Production mode always requires workspace sign-in. The workspace operator
-signs in under **Workspace** with the same account used for approvals.
+signs in under **Workspace** with the short workspace name, username, and
+password. The workspace name is its slug, such as `forge-development`. The
+same account is used for approvals.
 Each session grants access to one workspace. An existing environment-based
 reviewer for that workspace can sign in with their current credentials.
 
@@ -334,7 +336,7 @@ docker compose exec api python -m forge.reviewers.invite --new "Team Workspace" 
 ```
 
 For an existing workspace, pass its ID in place of `--new` and its arguments.
-Share the workspace ID and one-use setup link privately. For HTTPS hosting,
+Share the short workspace name and one-use setup link privately. For HTTPS hosting,
 configure `FORGE_CONSOLE_ORIGIN` and `FORGE_REVIEWER_ORIGINS` with the
 browser-visible origin. Keep the API and data services on a private network.
 
@@ -376,3 +378,59 @@ Optional browser approval integration tests use `FORGE_TEST_REVIEWER_PASSWORD`,
 `FORGE_TEST_REVIEWER_USERNAME`, and `FORGE_TEST_REVIEWER_ORGANIZATION_ID` for a
 **disposable test workspace**, with a fake model backend. They create test agents
 and tools in that workspace. Do not run those tests against your real workspace.
+
+## Customer chat pilot
+
+Enable `FORGE_PUBLIC_CHAT_ENABLED=true` and require workspace sign-in. Run
+`./start`, then open a saved version of an active agent and use **Customer
+chat** to publish it. The version must have no tools, knowledge documents, or
+fallback models. Use public information in its instructions, such as a fictional
+restaurant menu, hours, and allergen guidance. The version page provides a
+standalone demo and an iframe snippet. Use the public HTTPS console address when
+copying the iframe for a hosted website.
+
+Visitor chat accepts one message at a time and executes through the regular
+queue. The API caps messages at 1,000 characters and permits up to 20
+submissions per publication and 60 across the instance per rate-limit window
+of one hour. Runs are stored in FORGE. Unpublish the version to disable its
+public URL. Visitors should avoid sending private information into the demo.
+
+## GCP staging
+
+The existing GitHub workflows check pushes and pull requests.
+**Deploy staging to GCP** is manually dispatched on `dev`. It runs a fresh
+Compose smoke test before sending the verified commit to a Compute Engine VM
+via IAP. The VM retains named volumes across releases and takes a local
+PostgreSQL dump before upgrades.
+
+1. Provision a Compute Engine VM with a persistent disk, Docker with the
+   Compose plugin, Python 3, curl, and OS Login. The deploy user needs to run
+   Docker. Allow IAP SSH to the VM on port 22 and expose only the HTTPS
+   reverse proxy (with HTTP for redirects or certificate setup). Point a
+   DNS name at the proxy and forward HTTPS traffic to `127.0.0.1:3000`.
+2. Configure GitHub Actions Workload Identity Federation with a condition for
+   this repository and `refs/heads/dev`. Grant the deploy service account
+   IAP tunnel access and OS Login on the target VM, plus the Compute read
+   permissions needed by gcloud. Create the GitHub environment
+   `gcp-staging`, restrict it to `dev`, and set its variables
+   `GCP_PROJECT_ID`, `GCP_ZONE`, `GCP_VM`,
+   `GCP_WORKLOAD_IDENTITY_PROVIDER` (full resource name), and
+   `GCP_DEPLOY_SERVICE_ACCOUNT` (email).
+3. Under the deploy user's home directory, create
+   `~/forge-staging/runtime.env` with mode `0600`. Set
+   `FORGE_CONSOLE_ORIGIN=https://your-domain` and
+   `FORGE_REVIEWER_ORIGINS='["https://your-domain"]'`. Add provider keys and a
+   stable `FORGE_MCP_ENCRYPTION_KEY` there when needed. Enable public chat with
+   `FORGE_PUBLIC_CHAT_ENABLED=true` when the pilot is ready to share.
+4. Dispatch the workflow after the changes land on `dev`. Connect to the VM
+   and use `docker exec forge-staging-api-1 python -m forge.reviewers.invite
+   --new "FORGE Staging" forge-staging` to enroll the first workspace operator.
+   Verify HTTPS sign-in and the widget on the public hostname.
+5. Configure off-VM backups for PostgreSQL and any demo volumes you need to
+   keep, preserve the MCP encryption key separately, and test restoring
+   them. The pre-deploy dump stays on the VM. If a release breaks, revert
+   the change on `dev` and redeploy. Review schema compatibility before
+   restoring or reverting a migration.
+
+See [Google's deployment federation guide](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)
+and [IAP SSH guide](https://docs.cloud.google.com/compute/docs/connect/ssh-using-iap).

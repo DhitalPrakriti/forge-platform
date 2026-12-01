@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from forge.api.approvals import router as approvals_router
 from forge.api.health import router
 from forge.api.knowledge import router as knowledge_router
+from forge.api.publications import router as publications_router
 from forge.api.registry import router as registry_router
 from forge.api.reviewer_sessions import router as reviewer_router
 from forge.api.runs import router as runs_router
@@ -54,4 +55,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(reviewer_router, prefix="/api/v1")
     app.include_router(approvals_router, prefix="/api/v1")
     app.include_router(knowledge_router, prefix="/api/v1")
+    app.include_router(publications_router, prefix="/api/v1")
     return app

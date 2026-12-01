@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -50,8 +50,14 @@ async def create_agent(payload: AgentCreate, scope: Scope, service: Service):
 
 
 @router.get("/agents", response_model=list[AgentRead])
-async def list_agents(scope: Scope, service: Service, limit: Limit = 50, offset: Offset = 0):
-    return await service.agents(scope, limit, offset)
+async def list_agents(
+    scope: Scope,
+    service: Service,
+    limit: Limit = 50,
+    offset: Offset = 0,
+    status: Literal["ACTIVE", "INACTIVE"] | None = None,
+):
+    return await service.agents(scope, limit, offset, status)
 
 
 @router.get("/agents/{agent_id}", response_model=AgentRead)

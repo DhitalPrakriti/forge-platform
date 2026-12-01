@@ -1,4 +1,5 @@
 "use client";
+import { PasswordInput } from "@/components/ui/password-input";
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api/forge";
@@ -97,9 +98,9 @@ export function ReviewerSignIn({
             />
           </Field>
           <Field name={`${prefix}-password`} label="Reviewer password">
-            <input
+            <PasswordInput
               id={`${prefix}-password`}
-              type="password"
+
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

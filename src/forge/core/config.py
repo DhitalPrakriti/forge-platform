@@ -11,6 +11,7 @@ class Settings(BaseSettings):
 
     environment: Literal["local", "test", "production"] = "local"
     workspace_auth_required: bool = False
+    public_chat_enabled: bool = False
     database_url: SecretStr
     database_timeout_seconds: float = Field(default=3, gt=0, le=60)
 

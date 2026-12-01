@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/ui/password-input";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -85,10 +86,10 @@ export default function ReviewerSetupPage() {
                 />
               </Field>
               <Field label="New reviewer password" name="reviewer-password">
-                <input
+                <PasswordInput
                   id="reviewer-password"
                   name="password"
-                  type="password"
+
                   autoComplete="new-password"
                   minLength={12}
                   maxLength={128}

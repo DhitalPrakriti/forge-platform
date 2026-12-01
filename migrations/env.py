@@ -4,7 +4,10 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from forge.agents import models  # noqa: F401 -- register domain metadata
+from forge.agents import (
+    models,  # noqa: F401 -- register domain metadata
+    publication,  # noqa: F401
+)
 from forge.approvals import models as approval_models  # noqa: F401
 from forge.core.config import Settings
 from forge.db.base import Base

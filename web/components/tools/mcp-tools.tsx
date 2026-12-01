@@ -11,6 +11,7 @@ export function McpTools({ org }: { org: string; tools: Tool[] }) {
   const client = useQueryClient();
   const [connectionError, setConnectionError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
+  const [replacingToken, setReplacingToken] = useState(false);
   const servers = useQuery({
     queryKey: [org, "mcp-servers"],
     queryFn: () => api.mcpServers(org),
@@ -35,6 +36,7 @@ export function McpTools({ org }: { org: string; tools: Tool[] }) {
       client.resetQueries({ queryKey: [org, "mcp-discovery", server] });
       register.reset();
       await servers.refetch();
+      setReplacingToken(false);
     } catch (error) {
       setConnectionError(error);
     } finally {
@@ -74,6 +76,7 @@ export function McpTools({ org }: { org: string; tools: Tool[] }) {
           value={server}
           onChange={(e) => {
             setServer(e.target.value);
+            setReplacingToken(false);
             register.reset();
             setConnectionError(null);
           }}
@@ -93,52 +96,87 @@ export function McpTools({ org }: { org: string; tools: Tool[] }) {
                 ? "Connected to this workspace"
                 : "Disconnected"}
             </p>
-            <form
-              className="form-stack"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const form = event.currentTarget;
-                const credential = String(
-                  new FormData(form).get("token") ?? "",
-                );
-                form.reset();
-                void updateConnection(credential);
-              }}
-            >
-              {selected.requires_token && (
-                <>
-                  <label htmlFor="mcp-token">
-                    {selected.token_label || "Integration token"}
-                  </label>
-                  <input
-                    id="mcp-token"
-                    name="token"
-                    type="password"
-                    autoComplete="off"
-                    required
-                    minLength={8}
-                    maxLength={4096}
-                  />
-                  {selected.connected && (
-                    <p>
-                      After rotating a token, register the new tool revisions
-                      and select them on a new agent version.
-                    </p>
-                  )}
-                </>
+            {selected.connected &&
+              selected.requires_token &&
+              !replacingToken && (
+                <p>
+                  Discover tools uses the saved credential for this workspace.
+                </p>
               )}
-              {(!selected.connected || selected.requires_token) && (
-                <Button type="submit" disabled={saving}>
-                  {selected.connected
-                    ? "Replace token"
-                    : "Connect to workspace"}
+            {(!selected.connected || replacingToken) && (
+              <form
+                className="form-stack"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const form = event.currentTarget;
+                  const credential = String(
+                    new FormData(form).get("token") ?? "",
+                  );
+                  form.reset();
+                  void updateConnection(credential);
+                }}
+              >
+                {selected.requires_token && (
+                  <>
+                    <label htmlFor="mcp-token">
+                      {selected.token_label || "Integration token"}
+                    </label>
+                    <input
+                      id="mcp-token"
+                      name="token"
+                      type="password"
+                      autoComplete="off"
+                      required
+                      minLength={8}
+                      maxLength={4096}
+                    />
+                    {replacingToken && (
+                      <p>
+                        After replacing the credential, register new tool
+                        revisions and select them on a new agent version.
+                      </p>
+                    )}
+                  </>
+                )}
+                <div className="actions">
+                  <Button type="submit" disabled={saving}>
+                    {replacingToken
+                      ? "Save replacement"
+                      : "Connect to workspace"}
+                  </Button>
+                  {replacingToken && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={saving}
+                      onClick={() => {
+                        setReplacingToken(false);
+                        setConnectionError(null);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  )}
+                </div>
+              </form>
+            )}
+            {selected.connected &&
+              selected.requires_token &&
+              !replacingToken && (
+                <Button
+                  variant="outline"
+                  disabled={
+                    saving || discovered.isFetching || register.isPending
+                  }
+                  onClick={() => setReplacingToken(true)}
+                >
+                  Replace credential
                 </Button>
               )}
-            </form>
             {selected.connected && (
               <Button
                 variant="outline"
-                disabled={saving}
+                disabled={saving || discovered.isFetching || register.isPending}
                 onClick={() => void updateConnection()}
               >
                 Disconnect

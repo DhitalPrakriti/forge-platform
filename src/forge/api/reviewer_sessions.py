@@ -16,13 +16,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from forge.agents.models import Organization
-from forge.agents.schemas import Schema
+from forge.agents.schemas import OrganizationRead, Schema, Slug
 from forge.core.errors import DomainError
 from forge.db.session import get_session
 from forge.reviewers.models import ReviewerAccount, ReviewerInvitation
 
 COOKIE = "forge_reviewer_session"
 TTL = 8 * 60 * 60
+DUMMY_PASSWORD_HASH = f"scrypt${'0' * 32}${'0' * 128}"
 router = APIRouter(tags=["reviewer sessions"])
 ReviewerWorkspace = Annotated[UUID, Header(alias="X-Organization-ID")]
 
@@ -30,6 +31,10 @@ ReviewerWorkspace = Annotated[UUID, Header(alias="X-Organization-ID")]
 class Login(Schema):
     username: str = Field(min_length=1, max_length=80)
     password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class WorkspaceLogin(Login):
+    workspace: Slug
 
 
 def password_hash(password: str, salt: str | None = None) -> str:
@@ -185,13 +190,40 @@ async def login(
     )
     if not valid or payload.username != account.username or scope != account.organization_id:
         raise DomainError("REVIEWER_UNAUTHORIZED", "Invalid sign-in or workspace.", 401)
+    await start_session(request, response, redis, account)
+    return {"signed_in": True, "username": account.username}
+
+
+@router.post("/workspace/session", response_model=OrganizationRead)
+async def workspace_login(
+    payload: WorkspaceLogin, request: Request, response: Response, redis: Store, session: Session
+):
+    require_origin(request)
+    await throttle(redis, f"workspace:{payload.workspace}:{payload.username}")
+    org = await session.scalar(select(Organization).where(Organization.slug == payload.workspace))
+    settings = request.app.state.settings
+    account = await account_for(session, settings, org.id) if org is not None else None
+    valid = await asyncio.to_thread(
+        verify_password,
+        payload.password.get_secret_value(),
+        account.password_hash if account is not None else DUMMY_PASSWORD_HASH,
+    )
+    if account is None or not valid or payload.username != account.username:
+        raise DomainError("REVIEWER_UNAUTHORIZED", "Invalid workspace, username, or password.", 401)
+    await start_session(request, response, redis, account)
+    return org
+
+
+async def start_session(request, response, redis, account):
     old = request.cookies.get(COOKIE)
     if old:
         await redis.delete(session_key(old))
     token = secrets.token_urlsafe(32)
     await redis.set(
         session_key(token),
-        json.dumps({"organization_id": str(scope), "fingerprint": fingerprint(account)}),
+        json.dumps(
+            {"organization_id": str(account.organization_id), "fingerprint": fingerprint(account)}
+        ),
         ex=TTL,
     )
     response.set_cookie(
@@ -201,10 +233,9 @@ async def login(
         httponly=True,
         samesite="strict",
         path="/",
-        secure=settings.environment == "production",
+        secure=request.app.state.settings.environment == "production",
     )
     response.headers["Cache-Control"] = "no-store"
-    return {"signed_in": True, "username": account.username}
 
 
 @router.delete("/reviewer/session")

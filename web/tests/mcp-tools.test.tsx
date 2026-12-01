@@ -101,6 +101,16 @@ test("connects a workspace integration before enabling discovery", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Connect to workspace" }));
   await waitFor(() => expect(discover).toBeEnabled());
   expect(connect).toHaveBeenCalledWith("org", "helpdesk", "disposable-token");
+  expect(screen.queryByLabelText("Integration token")).not.toBeInTheDocument();
+  const discoverMcp = vi.spyOn(api, "discoverMcp").mockResolvedValue([]);
+  fireEvent.click(discover);
+  await screen.findByText("No tools advertised by this server.");
+  fireEvent.click(discover);
+  await waitFor(() => expect(discoverMcp).toHaveBeenCalledTimes(2));
+  expect(connect).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Replace credential" }));
   expect(screen.getByLabelText("Integration token")).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByLabelText("Integration token")).not.toBeInTheDocument();
   vi.restoreAllMocks();
 });
