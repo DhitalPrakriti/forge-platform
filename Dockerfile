@@ -7,10 +7,14 @@ RUN uv sync --frozen --no-dev --no-editable
 
 FROM python:3.12-slim
 WORKDIR /app
-RUN useradd --create-home --uid 10001 forge
+RUN useradd --create-home --uid 10001 forge \
+    && install -d -o forge -g forge /var/lib/forge-support /var/lib/forge-restaurant
 COPY --from=builder /app/.venv /app/.venv
 COPY alembic.ini ./
 COPY migrations ./migrations
+COPY examples/google_places.py examples/mcp_google_places_server.py \
+    examples/mcp_support_server.py examples/mcp_code_server.py \
+    examples/mcp_restaurant_server.py examples/restaurant_store.py ./examples/
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER forge
 EXPOSE 8000

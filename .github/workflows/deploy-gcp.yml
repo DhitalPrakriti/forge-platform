@@ -1,0 +1,55 @@
+name: Deploy staging to GCP
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: forge-gcp-staging
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./start --demo
+      - run: curl --fail --silent --show-error http://localhost:3000/api/forge/health/ready
+
+  deploy:
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: gcp-staging
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCP_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      GCP_ZONE: ${{ vars.GCP_ZONE }}
+      GCP_VM: ${{ vars.GCP_VM }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deploy verified commit over IAP
+        shell: bash
+        run: |
+          : "${GCP_PROJECT:?}" "${GCP_ZONE:?}" "${GCP_VM:?}"
+          bundle="forge-${GITHUB_SHA}.tar.gz"
+          git archive --format=tar.gz -o "$RUNNER_TEMP/$bundle" "$GITHUB_SHA"
+          target=(--project "$GCP_PROJECT" --zone "$GCP_ZONE" --tunnel-through-iap --quiet)
+          gcloud compute scp "$RUNNER_TEMP/$bundle" "$GCP_VM:~/$bundle" "${target[@]}"
+          gcloud compute ssh "$GCP_VM" "${target[@]}" --command "
+            set -eu
+            release=\$(mktemp -d)
+            trap 'rm -rf \"\$release\"' EXIT
+            tar -xzf \"\$HOME/$bundle\" -C \"\$release\"
+            rm \"\$HOME/$bundle\"
+            cd \"\$release\"
+            bash scripts/deploy-staging.sh
+          "

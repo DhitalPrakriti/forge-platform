@@ -5,13 +5,15 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowLeft, ArrowRight, Bot, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Plus, Trash2 } from "lucide-react";
+import type { Agent } from "@/lib/api/types";
 import { api } from "@/lib/api/forge";
 import { agentSchema, type AgentValues } from "@/lib/schemas";
 import { date, shortId } from "@/lib/utils";
 import { useWorkspace } from "../layout/providers";
 import { WorkspaceScreen } from "../workspace/workspace-screen";
 import { Button } from "../ui/button";
+import { ConfirmDialog } from "../ui/confirm-dialog";
 import {
   Badge,
   Card,
@@ -25,9 +27,10 @@ import {
 export function AgentsScreen() {
   const { workspace } = useWorkspace();
   const [offset, setOffset] = useState(0);
+  const [status, setStatus] = useState<Agent["status"]>("ACTIVE");
   const agents = useQuery({
-    queryKey: [workspace?.id, "agents", offset],
-    queryFn: () => api.agents(workspace!.id, offset),
+    queryKey: [workspace?.id, "agents", offset, status],
+    queryFn: () => api.agents(workspace!.id, offset, status),
     enabled: !!workspace,
   });
   if (!workspace) return <WorkspaceScreen />;
@@ -46,13 +49,25 @@ export function AgentsScreen() {
           </Button>
         }
       />
+      <div className="actions" role="group" aria-label="Agent status filter">
+        {(["ACTIVE", "INACTIVE"] as const).map((value) => (
+          <Button
+            key={value}
+            variant={status === value ? "default" : "outline"}
+            aria-pressed={status === value}
+            onClick={() => {
+              setStatus(value);
+              setOffset(0);
+            }}
+          >
+            {value === "ACTIVE" ? "Active" : "Removed"}
+          </Button>
+        ))}
+      </div>
       <ErrorNotice error={agents.error} retry={() => void agents.refetch()} />
       {agents.isPending && <Loading />}
       {agents.data && (
-        <Card
-          title="Workspace agents"
-          subtitle="Registry records from your selected organization."
-        >
+        <Card title={status === "ACTIVE" ? "Active agents" : "Removed agents"}>
           {agents.data.length ? (
             <div className="table-scroll">
               <table>
@@ -86,7 +101,9 @@ export function AgentsScreen() {
                         </Link>
                       </td>
                       <td>
-                        <Badge>{agent.status}</Badge>
+                        <Badge>
+                          {agent.status === "INACTIVE" ? "Removed" : "Active"}
+                        </Badge>
                       </td>
                       <td className="muted">{date(agent.created_at)}</td>
                       <td>
@@ -102,6 +119,10 @@ export function AgentsScreen() {
                 </tbody>
               </table>
             </div>
+          ) : status === "INACTIVE" ? (
+            <Empty title="No removed agents">
+              <p>Removed agents appear here and can be restored.</p>
+            </Empty>
           ) : (
             <Empty title="Your next agent starts here.">
               <p>Create an agent, then add its first version.</p>
@@ -224,6 +245,9 @@ export function CreateAgentScreen() {
 }
 export function AgentDetailScreen({ agentId }: { agentId: string }) {
   const { workspace } = useWorkspace();
+  const client = useQueryClient();
+  const router = useRouter();
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [offset, setOffset] = useState(0);
   const agent = useQuery({
     queryKey: [workspace?.id, "agent", agentId],
@@ -235,6 +259,19 @@ export function AgentDetailScreen({ agentId }: { agentId: string }) {
     queryFn: () => api.versions(workspace!.id, agentId, offset),
     enabled: !!workspace && !!agent.data,
   });
+  const updateStatus = useMutation({
+    mutationFn: (status: Agent["status"]) =>
+      api.setAgentStatus(workspace!.id, agentId, status),
+    onSuccess: (updated) => {
+      client.setQueryData([updated.organization_id, "agent", agentId], updated);
+      void client.invalidateQueries({
+        queryKey: [updated.organization_id, "agents"],
+      });
+      setConfirmRemoval(false);
+      if (updated.status === "INACTIVE") router.push("/agents");
+    },
+    onError: () => setConfirmRemoval(false),
+  });
   if (!workspace) return <WorkspaceScreen />;
   return (
     <>
@@ -243,6 +280,7 @@ export function AgentDetailScreen({ agentId }: { agentId: string }) {
         Agent registry
       </Link>
       <ErrorNotice error={agent.error} retry={() => void agent.refetch()} />
+      <ErrorNotice error={updateStatus.error} />
       {agent.isPending && <Loading />}
       {agent.data && (
         <>
@@ -254,16 +292,35 @@ export function AgentDetailScreen({ agentId }: { agentId: string }) {
               "Add a version to define how this agent behaves."
             }
             action={
-              <Button asChild>
-                <Link href={`/agents/${agentId}/versions/new`}>
-                  <Plus size={16} />
-                  Create version
-                </Link>
-              </Button>
+              agent.data.status === "ACTIVE" ? (
+                <div className="actions">
+                  <Button asChild>
+                    <Link href={`/agents/${agentId}/versions/new`}>
+                      <Plus size={16} />
+                      Create version
+                    </Link>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => setConfirmRemoval(true)}
+                  >
+                    <Trash2 size={16} /> Remove agent
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  disabled={updateStatus.isPending}
+                  onClick={() => updateStatus.mutate("ACTIVE")}
+                >
+                  Restore agent
+                </Button>
+              )
             }
           />
           <div className="metadata-strip">
-            <Badge>{agent.data.status}</Badge>
+            <Badge>
+              {agent.data.status === "INACTIVE" ? "Removed" : "Active"}
+            </Badge>
             <span className="mono">{agent.data.slug}</span>
             <span className="muted">
               ID{" "}
@@ -322,12 +379,14 @@ export function AgentDetailScreen({ agentId }: { agentId: string }) {
                 ) : (
                   <Empty title="No versions yet">
                     <p>Give your agent its goal, instructions, and model.</p>
-                    <Button asChild>
-                      <Link href={`/agents/${agentId}/versions/new`}>
-                        Create first version
-                        <ArrowRight size={16} />
-                      </Link>
-                    </Button>
+                    {agent.data.status === "ACTIVE" && (
+                      <Button asChild>
+                        <Link href={`/agents/${agentId}/versions/new`}>
+                          Create first version
+                          <ArrowRight size={16} />
+                        </Link>
+                      </Button>
+                    )}
                   </Empty>
                 )}
                 <Pagination
@@ -338,6 +397,16 @@ export function AgentDetailScreen({ agentId }: { agentId: string }) {
               </>
             )}
           </Card>
+          <ConfirmDialog
+            open={confirmRemoval}
+            onOpenChange={setConfirmRemoval}
+            title={`Remove ${agent.data.name}?`}
+            description="This moves the agent to Removed and blocks new runs. Saved versions and run history stay available. You can restore the agent later."
+            onConfirm={() => updateStatus.mutate("INACTIVE")}
+            pending={updateStatus.isPending}
+            confirmLabel="Remove agent"
+            cancelLabel="Keep agent"
+          />
         </>
       )}
     </>

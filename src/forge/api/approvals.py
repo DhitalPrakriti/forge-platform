@@ -8,9 +8,11 @@ from pydantic import Field
 from sqlalchemy import select
 
 from forge.agents.schemas import Schema
-from forge.api.registry import Limit, Offset, Scope, require_development_registry
+from forge.api.registry import Limit, Offset
+from forge.api.reviewer_sessions import COOKIE, Store, account_for, identity, require_origin
 from forge.api.runs import Adapter
 from forge.api.tools import Session
+from forge.api.workspace_auth import Scope
 from forge.approvals.models import Approval, Policy
 from forge.approvals.policy import register_policy
 from forge.approvals.service import ApprovalService
@@ -18,9 +20,7 @@ from forge.core.errors import DomainError
 from forge.runtime.schemas import RunRead
 from forge.tools.registry import ToolRegistry
 
-router = APIRouter(
-    tags=["policies and approvals"], dependencies=[Depends(require_development_registry)]
-)
+router = APIRouter(tags=["policies and approvals"])
 
 
 class PolicyRead(Schema):
@@ -52,8 +52,24 @@ class DecisionInput(Schema):
     reason: str = Field(min_length=1, max_length=2000)
 
 
-def reviewer(request: Request, authorization: Annotated[str | None, Header()] = None) -> UUID:
+async def reviewer(
+    request: Request,
+    scope: Scope,
+    redis: Store,
+    session: Session,
+    authorization: Annotated[str | None, Header()] = None,
+) -> UUID:
+    if request.cookies.get(COOKIE):
+        require_origin(request)
+        account = await identity(request, redis, scope, session)
+        if account is None:
+            raise DomainError(
+                "REVIEWER_UNAUTHORIZED", "Sign in as a reviewer for this workspace.", 401
+            )
+        return account
     settings = request.app.state.settings
+    if await account_for(session, settings, scope) is not None:
+        raise DomainError("REVIEWER_UNAUTHORIZED", "Sign in as a reviewer for this workspace.", 401)
     token = settings.approval_reviewer_token
     if token is None or settings.approval_reviewer_id is None:
         raise DomainError(

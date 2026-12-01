@@ -1,15 +1,16 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from pydantic import ValidationError
 
-from forge.api.registry import Limit, Offset, Scope, require_development_registry
+from forge.api.registry import Limit, Offset
 from forge.api.tools import Session
+from forge.api.workspace_auth import Scope
 from forge.core.errors import DomainError
 from forge.knowledge.schemas import DocumentRead, DocumentUpload, SearchOutput, SearchPreview
 from forge.knowledge.service import KnowledgeService
 
-router = APIRouter(tags=["knowledge"], dependencies=[Depends(require_development_registry)])
+router = APIRouter(tags=["knowledge"])
 
 
 @router.post("/knowledge/documents", response_model=DocumentRead, status_code=201)

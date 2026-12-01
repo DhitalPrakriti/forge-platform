@@ -53,9 +53,11 @@ class RegistryService:
             raise DomainError("AGENT_NOT_FOUND", "Agent not found.", 404)
         return entity
 
-    async def agents(self, organization_id: UUID, limit: int, offset: int):
+    async def agents(
+        self, organization_id: UUID, limit: int, offset: int, status: str | None = None
+    ):
         await self.organization(organization_id)
-        return await self.repository.agents(organization_id, limit, offset)
+        return await self.repository.agents(organization_id, limit, offset, status)
 
     async def patch_agent(self, organization_id: UUID, agent_id: UUID, payload: AgentPatch):
         entity = await self.agent(organization_id, agent_id, lock=True)

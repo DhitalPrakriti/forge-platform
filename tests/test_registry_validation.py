@@ -57,7 +57,7 @@ def test_lifecycle_constraints():
         assert error.value.code == "INVALID_LIFECYCLE_TRANSITION"
 
 
-def test_registry_is_disabled_in_production_without_membership():
+def test_registry_requires_workspace_session_in_production():
     settings = Settings(
         _env_file=None,
         environment="production",
@@ -71,6 +71,10 @@ def test_registry_is_disabled_in_production_without_membership():
             ("get", "/organizations/current"),
         ]:
             response = getattr(client, method)(f"/api/v1{path}")
-            assert response.status_code == 503
-            assert response.json()["error"]["code"] == "REGISTRY_AUTH_REQUIRED"
+            if path == "/organizations":
+                assert response.status_code == 403
+                assert response.json()["error"]["code"] == "WORKSPACE_PROVISIONING_REQUIRED"
+            else:
+                assert response.status_code == 401
+                assert response.json()["error"]["code"] == "WORKSPACE_SIGN_IN_REQUIRED"
         assert client.get("/api/v1/health/live").status_code == 200

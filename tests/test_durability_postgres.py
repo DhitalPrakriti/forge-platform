@@ -198,6 +198,8 @@ def test_redis_lease_loss_cannot_create_second_executor(client, database_url, re
 
 
 def test_cancel_during_model_prevents_tool_execution(client, database_url, redis_url):
+    # The model stub waits for a real cancellation request to commit.
+    client.app.state.settings.model_timeout_seconds = 10
     headers, run = submit(
         client,
         '/tool create_ticket {"customer_id":"cust_001","title":"x","details":"x"}',

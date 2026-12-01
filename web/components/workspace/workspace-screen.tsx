@@ -1,7 +1,8 @@
 "use client";
+import { ReviewerSignIn } from "../approvals/reviewer-sign-in";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Building2, Link2 } from "lucide-react";
 import { api } from "@/lib/api/forge";
@@ -12,10 +13,17 @@ import {
 } from "@/lib/schemas";
 import { useWorkspace } from "../layout/providers";
 import { Button } from "../ui/button";
-import { Card, ErrorNotice, Field, PageHeading } from "../ui/shared";
+import { Card, ErrorNotice, Field, Loading, PageHeading } from "../ui/shared";
+import { WorkspaceAccessScreen } from "./workspace-access-screen";
+
 export function WorkspaceScreen() {
   const { workspace, connect } = useWorkspace();
   const router = useRouter();
+  const access = useQuery({
+    queryKey: ["workspace-access"],
+    queryFn: api.workspaceAccess,
+  });
+  const protectedWorkspace = access.data?.sign_in_required === true;
   const createForm = useForm<IdentityValues>({
     resolver: zodResolver(identitySchema),
     defaultValues: { name: "", slug: "" },
@@ -38,12 +46,18 @@ export function WorkspaceScreen() {
       router.push("/agents");
     },
   });
+  if (access.isPending) return <Loading label="Checking workspace settings…" />;
+  if (access.isError)
+    return (
+      <ErrorNotice error={access.error} retry={() => void access.refetch()} />
+    );
+  if (protectedWorkspace) return <WorkspaceAccessScreen />;
   return (
     <>
       <PageHeading
         eyebrow="YOUR WORKSPACE"
         title={workspace ? "Workspace settings" : "A home for your agents."}
-        description="Choose an organization once. FORGE fills in the organization ID for every request after that."
+        description="Connect a development workspace to manage its agents."
       />
       {workspace && (
         <div className="notice">
@@ -54,56 +68,66 @@ export function WorkspaceScreen() {
           </div>
         </div>
       )}
-      <div className="two-column">
+      {workspace && (
         <Card
-          title="Create a workspace"
-          subtitle="Start fresh with an organization in your local database."
+          title="Reviewer access"
+          subtitle="Sign in once to review sensitive actions in this workspace."
         >
-          <form
-            onSubmit={createForm.handleSubmit((values) =>
-              create.mutate(values),
-            )}
-            className="form-stack"
-            noValidate
-          >
-            <Field
-              name="workspace-name"
-              label="Workspace name"
-              error={createForm.formState.errors.name?.message}
-            >
-              <input
-                id="workspace-name"
-                placeholder="My development workspace"
-                {...createForm.register("name")}
-                aria-invalid={!!createForm.formState.errors.name}
-              />
-            </Field>
-            <Field
-              name="workspace-slug"
-              label="Workspace slug"
-              hint="A unique name using lowercase letters, numbers, and hyphens."
-              error={createForm.formState.errors.slug?.message}
-            >
-              <input
-                id="workspace-slug"
-                placeholder="my-workspace"
-                {...createForm.register("slug")}
-                aria-invalid={!!createForm.formState.errors.slug}
-              />
-            </Field>
-            <ErrorNotice error={create.error} />
-            <Button
-              disabled={create.isPending || existing.isPending}
-              type="submit"
-            >
-              {create.isPending ? "Creating…" : "Create workspace"}
-              <ArrowRight size={16} />
-            </Button>
-          </form>
+          <ReviewerSignIn org={workspace.id} />
         </Card>
+      )}
+      <div className="two-column">
+        {access.data && (
+          <Card
+            title="Create a workspace"
+            subtitle="Start fresh with an organization in your local database."
+          >
+            <form
+              onSubmit={createForm.handleSubmit((values) =>
+                create.mutate(values),
+              )}
+              className="form-stack"
+              noValidate
+            >
+              <Field
+                name="workspace-name"
+                label="Workspace name"
+                error={createForm.formState.errors.name?.message}
+              >
+                <input
+                  id="workspace-name"
+                  placeholder="My development workspace"
+                  {...createForm.register("name")}
+                  aria-invalid={!!createForm.formState.errors.name}
+                />
+              </Field>
+              <Field
+                name="workspace-slug"
+                label="Workspace slug"
+                hint="A unique name using lowercase letters, numbers, and hyphens."
+                error={createForm.formState.errors.slug?.message}
+              >
+                <input
+                  id="workspace-slug"
+                  placeholder="my-workspace"
+                  {...createForm.register("slug")}
+                  aria-invalid={!!createForm.formState.errors.slug}
+                />
+              </Field>
+              <ErrorNotice error={create.error} />
+              <Button
+                disabled={create.isPending || existing.isPending}
+                type="submit"
+              >
+                {create.isPending ? "Creating…" : "Create workspace"}
+                <ArrowRight size={16} />
+              </Button>
+            </form>
+          </Card>
+        )}
         <Card
           title="Connect an existing workspace"
-          subtitle="Already created an organization in Swagger? Use its returned id."
+          subtitle="Enter the ID for an existing development workspace."
         >
           <form
             onSubmit={connectForm.handleSubmit(({ id }) => existing.mutate(id))}
@@ -134,16 +158,13 @@ export function WorkspaceScreen() {
               {existing.isPending ? "Checking workspace…" : "Connect workspace"}
             </Button>
           </form>
-          <div className="inset-note">
-            The API verifies this workspace exists before connecting. Recent
-            workspaces are remembered in this browser.
-          </div>
         </Card>
       </div>
-      <p className="subtle-note">
-        Local development only. Workspace selection provides organization
-        context; it does not sign you in or verify membership.
-      </p>
+      {access.data && (
+        <p className="subtle-note">
+          Workspace sign-in is disabled in this development environment.
+        </p>
+      )}
     </>
   );
 }

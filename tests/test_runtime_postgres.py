@@ -180,8 +180,8 @@ def test_scope_lifecycle_and_missing_configuration(client):
     assert result.status_code == 503
     assert result.json()["error"]["code"] == "MODEL_NOT_CONFIGURED"
     client.app.state.settings.environment = "production"
-    assert post_run(client, headers, version).status_code == 503
-    assert client.get(f"/api/v1/runs/{run['id']}", headers=headers).status_code == 503
+    assert post_run(client, headers, version).status_code == 401
+    assert client.get(f"/api/v1/runs/{run['id']}", headers=headers).status_code == 401
 
 
 @pytest.mark.parametrize(

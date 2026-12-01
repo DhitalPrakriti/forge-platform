@@ -156,3 +156,39 @@ def test_transport_refuses_redirect_before_forwarding_credentials(monkeypatch):
     with pytest.raises(ToolFailure, match="MCP_REDIRECT_REJECTED"):
         asyncio.run(mcp_client.discover("code"))
     assert requests == ["https://example.com/mcp"]
+
+
+def test_explicit_container_http_host(monkeypatch):
+    from forge.tools.mcp_client import servers
+
+    monkeypatch.setenv(
+        "FORGE_MCP_SERVERS", '{"google-places":{"url":"http://google-places:8042/mcp"}}'
+    )
+    monkeypatch.setenv("FORGE_MCP_HTTP_HOSTS", "[]")
+    with pytest.raises(ToolFailure):
+        servers()
+    monkeypatch.setenv("FORGE_MCP_HTTP_HOSTS", '["google-places"]')
+    assert servers()["google-places"]["url"] == "http://google-places:8042/mcp"
+    monkeypatch.setenv("FORGE_MCP_SERVERS", '{"other":{"url":"http://other:8042/mcp"}}')
+    with pytest.raises(ToolFailure):
+        servers()
+
+
+def test_remote_catalog_keeps_supported_tools_when_other_schemas_are_unsupported():
+    from types import SimpleNamespace
+
+    from mcp.types import Tool
+
+    class Client:
+        async def list_tools(self, *, cursor):
+            assert cursor is None
+            return SimpleNamespace(
+                tools=[
+                    Tool(name="simple", inputSchema={"type": "object"}),
+                    Tool(name="unsupported", inputSchema={"type": "object", "$ref": "#/schema"}),
+                ],
+                nextCursor=None,
+            )
+
+    found = asyncio.run(mcp_client.list_remote(Client()))
+    assert [tool["name"] for tool in found] == ["simple"]

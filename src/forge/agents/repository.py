@@ -19,7 +19,9 @@ class RegistryRepository:
             query = query.with_for_update()
         return await self.session.scalar(query)
 
-    async def agents(self, organization_id: UUID, limit: int, offset: int):
+    async def agents(
+        self, organization_id: UUID, limit: int, offset: int, status: str | None = None
+    ):
         query = (
             select(Agent)
             .where(Agent.organization_id == organization_id)
@@ -27,6 +29,8 @@ class RegistryRepository:
             .limit(limit)
             .offset(offset)
         )
+        if status is not None:
+            query = query.where(Agent.status == status)
         return list(await self.session.scalars(query))
 
     async def version(self, organization_id: UUID, version_id: UUID, *, lock: bool = False):

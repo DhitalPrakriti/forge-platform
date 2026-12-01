@@ -176,7 +176,7 @@ def test_registration_is_idempotent_scoped_and_not_arbitrary_code(client):
     path = f"/api/v1/runs/{post_run(client, headers, version).json()['id']}/tool-calls"
     assert client.get(path, headers=other).status_code == 404
     client.app.state.settings.environment = "production"
-    assert client.get("/api/v1/tools", headers=headers).status_code == 503
+    assert client.get("/api/v1/tools", headers=headers).status_code == 401
 
 
 def test_tool_disabled_after_model_request_is_denied(client, database_url):

@@ -17,7 +17,7 @@ from forge.durability.models import RunControl
 from forge.knowledge.service import KnowledgeService
 from forge.runtime.events import record_event
 from forge.runtime.models import Run
-from forge.tools import mcp_client, mcp_registry
+from forge.tools import mcp_client, mcp_integrations, mcp_registry
 from forge.tools.builtins import DEFINITIONS, ToolFailure, execute_builtin
 from forge.tools.models import Tool, ToolCall
 from forge.tools.policy import decision
@@ -163,43 +163,58 @@ class ToolHub:
                             if fresh is None:
                                 raise ToolFailure("POLICY_DENIED")
                             mcp_registry.validate_binding(fresh)
+                            await mcp_integrations.execution_config(self.session, fresh)
                             policy = await mcp_registry.policy(self.session, run.organization_id)
                             approval = await self.session.scalar(
                                 select(Approval).where(Approval.tool_call_id == call.id)
                             )
-                            if approval is None:
-                                approval = Approval(
-                                    organization_id=run.organization_id,
-                                    run_id=run.id,
-                                    tool_call_id=call.id,
-                                    policy_id=policy.id,
-                                    summary=(
-                                        f"External MCP call: {fresh.connection_config['server']} / "
-                                        f"{fresh.connection_config['remote']['name']}"
-                                    ),
-                                    requested_payload=normalized,
-                                    request_hash=request_hash,
-                                    expires_at=min(
-                                        datetime.now(UTC) + timedelta(hours=24),
-                                        run.started_at
-                                        + timedelta(
-                                            seconds=run.execution_config["max_runtime_seconds"]
-                                        ),
-                                    ),
+                            if approval is None and mcp_registry.trusted_readonly(fresh):
+                                record_event(
+                                    self.session,
+                                    run,
+                                    "TOOL_POLICY_ALLOWED",
+                                    {
+                                        "tool_call_id": str(call.id),
+                                        "tool_version": fresh.version,
+                                        "policy": "operator-pinned-google-places-readonly-v1",
+                                        "reason": "Trusted restaurant search or hours lookup",
+                                    },
                                 )
-                                self.session.add(approval)
-                                call.status = "WAITING_FOR_APPROVAL"
-                                call.decision = "REQUIRE_APPROVAL"
-                                await self.session.flush()
-                                return call
-                            if (
-                                approval.status != "APPROVED"
-                                or approval.expires_at <= datetime.now(UTC)
-                                or approval.request_hash != request_hash
-                                or approval.requested_payload != normalized
-                                or approval.policy_id != policy.id
-                            ):
-                                raise ToolFailure("APPROVAL_INVALID")
+                            else:
+                                if approval is None:
+                                    approval = Approval(
+                                        organization_id=run.organization_id,
+                                        run_id=run.id,
+                                        tool_call_id=call.id,
+                                        policy_id=policy.id,
+                                        summary=(
+                                            "External MCP call: "
+                                            f"{fresh.connection_config['server']} / "
+                                            f"{fresh.connection_config['remote']['name']}"
+                                        ),
+                                        requested_payload=normalized,
+                                        request_hash=request_hash,
+                                        expires_at=min(
+                                            datetime.now(UTC) + timedelta(hours=24),
+                                            run.started_at
+                                            + timedelta(
+                                                seconds=run.execution_config["max_runtime_seconds"]
+                                            ),
+                                        ),
+                                    )
+                                    self.session.add(approval)
+                                    call.status = "WAITING_FOR_APPROVAL"
+                                    call.decision = "REQUIRE_APPROVAL"
+                                    await self.session.flush()
+                                    return call
+                                if (
+                                    approval.status != "APPROVED"
+                                    or approval.expires_at <= datetime.now(UTC)
+                                    or approval.request_hash != request_hash
+                                    or approval.requested_payload != normalized
+                                    or approval.policy_id != policy.id
+                                ):
+                                    raise ToolFailure("APPROVAL_INVALID")
                         elif name == "issue_refund":
                             if (
                                 fresh is None
@@ -285,7 +300,12 @@ class ToolHub:
                     call.decision = "ALLOW"
                     await self.session.commit()
                     async with asyncio.timeout(max(0, deadline - monotonic())):
-                        validated = await mcp_client.execute(fresh.connection_config, normalized)
+                        binding = fresh.connection_config
+                        config = await mcp_integrations.execution_config(self.session, fresh)
+                        if config is None:
+                            validated = await mcp_client.execute(binding, normalized)
+                        else:
+                            validated = await mcp_client.execute(binding, normalized, config)
                 call.result = validated
             except ValidationError:
                 failure = "TOOL_OUTPUT_INVALID"

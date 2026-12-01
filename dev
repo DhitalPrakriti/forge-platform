@@ -1,0 +1,8 @@
+#!/bin/sh
+# One-command launcher for this repository's existing local development setup.
+set -eu
+cd "$(dirname "$0")"
+if [ -x .tools/bin/uv ]; then
+  exec .tools/bin/uv run python scripts/dev.py "$@"
+fi
+exec uv run python scripts/dev.py "$@"

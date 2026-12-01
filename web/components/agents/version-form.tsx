@@ -159,7 +159,7 @@ export function VersionForm({
             <input
               id="primary_model"
               className="mono"
-              placeholder="Enter your provider’s model ID"
+              placeholder="e.g. gpt-4.1 or gpt-4.1-mini"
               {...form.register("primary_model")}
               aria-invalid={!!errors.primary_model}
             />

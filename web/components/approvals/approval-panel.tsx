@@ -1,9 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api/forge";
 import { Badge, Card, ErrorNotice, JsonDetails, Field } from "../ui/shared";
 import { Button } from "../ui/button";
+import { ReviewerSignIn } from "./reviewer-sign-in";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 
 export function ApprovalPanel({
@@ -18,7 +19,17 @@ export function ApprovalPanel({
   automatic?: boolean;
 }) {
   const client = useQueryClient();
-  const [token, setToken] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (status !== "WAITING_FOR_APPROVAL") return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [status]);
+  const reviewer = useQuery({
+    queryKey: [org, "reviewer-session"],
+    queryFn: () => api.reviewerSession(org),
+    refetchInterval: 60_000,
+  });
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState<{
     id: string;
@@ -37,8 +48,11 @@ export function ApprovalPanel({
       id: string;
       verdict: "approve" | "deny" | "resume";
     }) => {
-      if (verdict === "resume") return api.resumeRun(org, runId, token);
-      return api.decideApproval(org, id, verdict, reason.trim(), token);
+      if (verdict === "resume") return api.resumeRun(org, runId);
+      return api.decideApproval(org, id, verdict, reason.trim());
+    },
+    onError: () => {
+      void client.invalidateQueries({ queryKey: [org, "reviewer-session"] });
     },
     onSuccess: () => {
       setConfirm(null);
@@ -61,20 +75,7 @@ export function ApprovalPanel({
       />
       {status === "WAITING_FOR_APPROVAL" && (
         <div className="form-stack">
-          <p className="inset-note">
-            Local reviewer credential only; this is not production login. The
-            credential stays in this component’s memory and is sent only with
-            approval actions. Waiting time counts toward the run deadline.
-          </p>
-          <Field name="reviewer-token" label="Local reviewer credential">
-            <input
-              id="reviewer-token"
-              type="password"
-              autoComplete="off"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-            />
-          </Field>
+          <ReviewerSignIn org={org} />
           <Field name="decision-reason" label="Decision reason">
             <textarea
               id="decision-reason"
@@ -90,6 +91,13 @@ export function ApprovalPanel({
           <h3>{a.summary}</h3>
           <Badge>{a.status}</Badge>
           <p>Expires: {new Date(a.expires_at).toLocaleString()}</p>
+          {a.status === "PENDING" && status === "WAITING_FOR_APPROVAL" && (
+            <p className="inset-note">
+              {Date.parse(a.expires_at) > now
+                ? `Time remaining: ${Math.ceil((Date.parse(a.expires_at) - now) / 1000)} seconds. Review and approve to continue.`
+                : "Approval deadline passed. Waiting for the server to update this run."}
+            </p>
+          )}
           <p className="mono break-word">Request hash: {a.request_hash}</p>
           <JsonDetails label="Exact tool request" value={a.requested_payload} />
           {a.reviewed_by && (
@@ -105,7 +113,12 @@ export function ApprovalPanel({
                     <Button
                       key={verdict}
                       variant={verdict === "deny" ? "outline" : "default"}
-                      disabled={!token || !reason.trim() || action.isPending}
+                      disabled={
+                        !reviewer.data?.signed_in ||
+                        !reason.trim() ||
+                        action.isPending ||
+                        Date.parse(a.expires_at) <= now
+                      }
                       onClick={() => setConfirm({ id: a.id, verdict })}
                     >
                       {verdict === "approve"
@@ -117,7 +130,7 @@ export function ApprovalPanel({
               )}
               {a.status === "APPROVED" && (
                 <Button
-                  disabled={!token || action.isPending}
+                  disabled={!reviewer.data?.signed_in || action.isPending}
                   onClick={() => action.mutate({ id: a.id, verdict: "resume" })}
                 >
                   {automatic ? "Wake worker again" : "Resume approved run"}

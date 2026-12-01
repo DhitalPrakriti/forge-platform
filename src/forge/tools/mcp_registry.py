@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from forge.agents.schemas import Schema
 from forge.approvals.models import Policy
 from forge.core.errors import DomainError
-from forge.tools import mcp_client
+from forge.tools import mcp_client, mcp_integrations
 from forge.tools.builtins import ToolFailure
 from forge.tools.models import Tool
 
@@ -51,6 +51,21 @@ def validate_binding(tool):
         raise ToolFailure("MCP_TOOL_CHANGED")
 
 
+def trusted_readonly(tool):
+    """Operator opt-in to exact reviewed Google Places revisions, never remote hints.
+
+    A revision digest covers the endpoint and complete remote schema/description.
+    Binding validation and execution-time discovery still reject endpoint/schema drift.
+    """
+    validate_binding(tool)
+    binding = tool.connection_config
+    return (
+        binding["server"] == "google-places"
+        and binding["remote"]["name"] in {"search_restaurants", "get_restaurant_hours"}
+        and tool.version in mcp_client.MCPSettings().mcp_readonly_versions
+    )
+
+
 async def policy(session, org):
     await session.execute(
         insert(Policy)
@@ -67,26 +82,45 @@ async def policy(session, org):
     return result
 
 
-async def catalog(server):
+async def discover(session, org, server):
     try:
-        remote = await mcp_client.discover(server)
-        return [{"tool": t, "fingerprint": mcp_client.digest(t)} for t in remote]
+        config, revision = await mcp_integrations.resolve(session, org, server)
+        if revision is None:
+            remote = await mcp_client.discover(server)
+        else:
+            remote = await mcp_client.discover(server, config)
+        endpoint_hash = mcp_client.digest(config["url"])
+        choices = [
+            {
+                "tool": t,
+                "fingerprint": mcp_client.digest(
+                    t if revision is None else [t, revision, endpoint_hash]
+                ),
+            }
+            for t in remote
+        ]
+        return choices, revision, endpoint_hash
     except ToolFailure as exc:
-        raise DomainError(
-            exc.code, "MCP discovery failed. Check the server configuration.", 502
-        ) from None
+        message = (
+            "The MCP server rejected access. Check the workspace token and its permissions."
+            if exc.code == "MCP_AUTH_REJECTED"
+            else "MCP discovery failed. Check the server configuration."
+        )
+        raise DomainError(exc.code, message, 502) from None
 
 
 async def register(session, org: UUID, payload: MCPRegister):
-    choices = await catalog(payload.server)
+    choices, revision, endpoint_hash = await discover(session, org, payload.server)
     selected = next((t for t in choices if t["tool"]["name"] == payload.remote_name), None)
     if selected is None or selected["fingerprint"] != payload.fingerprint:
         raise DomainError("MCP_TOOL_CHANGED", "Discover again and review the updated tool.", 409)
     binding = {
         "server": payload.server,
         "remote": selected["tool"],
-        "endpoint_hash": mcp_client.digest(mcp_client.endpoint(payload.server)["url"]),
+        "endpoint_hash": endpoint_hash,
     }
+    if revision is not None:
+        binding["integration_revision"] = revision
     values = metadata(binding)
     await session.execute(
         insert(Tool)
