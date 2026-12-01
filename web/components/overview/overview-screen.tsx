@@ -20,7 +20,7 @@ export function OverviewScreen() {
   const { workspace } = useWorkspace();
   const health = useQuery({ queryKey: ["health"], queryFn: api.health });
   const agents = useQuery({
-    queryKey: [workspace?.id, "agents", 0],
+    queryKey: [workspace?.id, "agents", 0, "ACTIVE"],
     queryFn: () => api.agents(workspace!.id),
     enabled: !!workspace,
   });
@@ -73,42 +73,74 @@ export function OverviewScreen() {
         </div>
       </section>
       <div className="summary-grid">
-        <Card>
-          <div className="metric-label">
-            <Radio size={17} />
-            Backend readiness
+        <Link href="#backend-status" className="overview-summary-link">
+          <Card>
+            <div className="metric-label">
+              <Radio size={17} /> Backend readiness
+            </div>
+            <div className="metric-value">
+              {health.isPending
+                ? "Checking"
+                : health.isError
+                  ? "Unavailable"
+                  : "Ready"}
+            </div>
+            <p className="muted">
+              View system status <ArrowRight size={14} />
+            </p>
+          </Card>
+        </Link>
+        <Link href="/agents" className="overview-summary-link">
+          <Card>
+            <div className="metric-label">
+              <Bot size={17} /> Agent registry
+            </div>
+            <div className="metric-value">
+              {agents.data
+                ? `${agents.data.length}${agents.data.length === 20 ? "+" : ""}`
+                : "—"}
+            </div>
+            <p className="muted">
+              View active agents <ArrowRight size={14} />
+            </p>
+          </Card>
+        </Link>
+        <Link href="#model-availability" className="overview-summary-link">
+          <Card>
+            <div className="metric-label">
+              <FileCode2 size={17} /> Current runtime
+            </div>
+            <div className="metric-value">Model + tools</div>
+            <p className="muted">
+              View model availability <ArrowRight size={14} />
+            </p>
+          </Card>
+        </Link>
+      </div>
+      <div id="backend-status" className="overview-section" tabIndex={-1}>
+        <Card title="System status">
+          <div className="actions">
+            <p>
+              {health.isPending
+                ? "Checking the API and database…"
+                : health.isError
+                  ? "The API or database is unavailable."
+                  : "The API and database are responding."}
+            </p>
+            <Button
+              variant="outline"
+              disabled={health.isFetching}
+              onClick={() => void health.refetch()}
+            >
+              {health.isFetching ? "Checking…" : "Refresh status"}
+            </Button>
           </div>
-          <div className="metric-value">
-            {health.isPending
-              ? "Checking"
-              : health.isError
-                ? "Unavailable"
-                : "Ready"}
-          </div>
-          <p className="muted">API and database connection</p>
-        </Card>
-        <Card>
-          <div className="metric-label">
-            <Bot size={17} />
-            Agent registry
-          </div>
-          <div className="metric-value">
-            {agents.data
-              ? `${agents.data.length}${agents.data.length === 20 ? "+" : ""}`
-              : "—"}
-          </div>
-          <p className="muted">Agents on the first page</p>
-        </Card>
-        <Card>
-          <div className="metric-label">
-            <FileCode2 size={17} />
-            Current runtime
-          </div>
-          <div className="metric-value">Model + tools</div>
-          <p className="muted">Provider configured on the backend</p>
+          <ErrorNotice error={health.error} />
         </Card>
       </div>
-      <ModelHealthPanel org={workspace.id} />
+      <div id="model-availability" className="overview-section" tabIndex={-1}>
+        <ModelHealthPanel org={workspace.id} />
+      </div>
       <div className="operation-links">
         <Link href="/agents" className="operation-link">
           <Bot size={20} />
@@ -138,7 +170,7 @@ export function OverviewScreen() {
       <div className="two-column">
         <Card
           title="Continue building"
-          subtitle="The first agents in your registry."
+          subtitle="Open an active agent to see its versions."
         >
           <ErrorNotice
             error={agents.error}

@@ -1,4 +1,5 @@
 "use client";
+import { PublicationPanel } from "./publication-panel";
 import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -168,6 +169,16 @@ export function VersionDetailScreen({
             <span className="mono break-word">{value.id}</span>
             <span className="muted">Created {date(value.created_at)}</span>
           </div>
+          <PublicationPanel
+            org={workspace.id}
+            versionId={versionId}
+            eligible={
+              ["DRAFT", "STAGING"].includes(value.lifecycle_status) &&
+              !value.tool_version_ids.length &&
+              !value.knowledge_document_ids?.length &&
+              !value.fallback_models.length
+            }
+          />
           <ErrorNotice error={archive.error} />
           <div className="two-column">
             <Card title="Instructions">

@@ -4,7 +4,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from forge.api.registry import Limit, Offset, Scope, require_development_registry
+from forge.api.registry import Limit, Offset
+from forge.api.workspace_auth import Scope
 from forge.db.session import get_session
 from forge.durability.service import DurabilityService
 from forge.model_router import health
@@ -23,7 +24,7 @@ def get_run_service(session: Annotated[AsyncSession, Depends(get_session)]) -> R
     return RunService(session)
 
 
-router = APIRouter(tags=["runs"], dependencies=[Depends(require_development_registry)])
+router = APIRouter(tags=["runs"])
 Service = Annotated[RunService, Depends(get_run_service)]
 Adapter = Annotated[ModelAdapter, Depends(get_adapter)]
 Key = Annotated[
@@ -55,6 +56,11 @@ async def create_run(
         (202 if run.execution_config.get("execution_mode") == "queued" else 201) if created else 200
     )
     return run
+
+
+@router.get("/runs", response_model=list[RunRead])
+async def workspace_runs(scope: Scope, service: Service, limit: Limit = 20, offset: Offset = 0):
+    return await service.workspace_runs(scope, limit, offset)
 
 
 @router.get("/runs/{run_id}", response_model=RunRead)

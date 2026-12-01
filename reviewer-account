@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Choose a local reviewer password privately; only its salted hash is saved."""
+
+import getpass
+import hashlib
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from uuid import UUID, uuid4
+
+root = Path(__file__).resolve().parent
+os.chdir(root)
+if not os.isatty(0):
+    raise SystemExit("Run ./reviewer-account in your own interactive terminal.")
+path = root / ".env"
+if not path.exists():
+    raise SystemExit("Set up the root .env first.")
+print("Local reviewer setup. This grants approval access to one workspace.")
+username = input("Reviewer username [reviewer]: ").strip() or "reviewer"
+if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", username):
+    raise SystemExit("Use letters, numbers, dot, underscore or hyphen for the username.")
+organization = str(UUID(input("Workspace ID (from Workspace settings): ").strip()))
+password = getpass.getpass("Choose a password (12–128 characters; hidden): ")
+if not 12 <= len(password) <= 128:
+    raise SystemExit("Use a password of 12–128 characters, not a short PIN.")
+if password != getpass.getpass("Confirm password: "):
+    raise SystemExit("Passwords do not match. Nothing changed.")
+salt = secrets.token_hex(16)
+derived = hashlib.scrypt(
+    password.encode(), salt=bytes.fromhex(salt), n=32768, r=8, p=1, maxmem=64 * 1024 * 1024
+).hex()
+del password
+values = {
+    "FORGE_REVIEWER_USERNAME": username,
+    "FORGE_REVIEWER_ORGANIZATION_ID": organization,
+    "FORGE_REVIEWER_PASSWORD_HASH": f"scrypt${salt}${derived}",
+}
+text = path.read_text()
+# Preserve reviewer identity when replacing a password so audit history stays consistent.
+existing = re.search(r"^FORGE_APPROVAL_REVIEWER_ID=(.*)$", text, re.MULTILINE)
+if not existing or not existing.group(1).strip().strip("\"'"):
+    values["FORGE_APPROVAL_REVIEWER_ID"] = str(uuid4())
+lines = [line for line in text.splitlines() if line.split("=", 1)[0] not in values]
+# Single quotes prevent Compose interpolation of the dollar signs in password hashes.
+lines.extend(f"{key}='{value}'" for key, value in values.items())
+fd, temp = tempfile.mkstemp(prefix=".env.reviewer-", dir=root)
+try:
+    with os.fdopen(fd, "w") as output:
+        output.write("\n".join(lines) + "\n")
+    os.chmod(temp, 0o600)
+    os.replace(temp, path)
+finally:
+    if os.path.exists(temp):
+        os.unlink(temp)
+print("Saved the password hash. Your password was not printed or stored in plain text.")
+docker = shutil.which("docker") or str(Path.home() / ".docker/bin/docker")
+result = subprocess.run(
+    [
+        docker,
+        "compose",
+        "--env-file",
+        ".env",
+        "up",
+        "-d",
+        "--no-build",
+        "--no-deps",
+        "--wait",
+        "api",
+    ],
+    check=False,
+)
+if result.returncode:
+    raise SystemExit("Settings saved. Run ./start to load them, then open Workspace settings.")
+print("Ready. Open Workspace settings or a pending approval and sign in.")

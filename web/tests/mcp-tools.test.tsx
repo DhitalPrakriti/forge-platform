@@ -58,3 +58,59 @@ test("discovers and registers only the reviewed fingerprint", async () => {
   );
   vi.restoreAllMocks();
 });
+
+test("restaurant connection explains simulation before tools are registered", async () => {
+  vi.spyOn(api, "mcpServers").mockResolvedValue([{ name: "restaurant-demo" }]);
+  show();
+  await screen.findByRole("option", { name: "restaurant-demo" });
+  fireEvent.change(screen.getByLabelText("MCP server"), {
+    target: { value: "restaurant-demo" },
+  });
+  expect(
+    screen.getByText("Restaurant demo · no real bookings"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/A waitlist entry is not a reservation/),
+  ).toBeInTheDocument();
+  vi.restoreAllMocks();
+});
+
+test("connects a workspace integration before enabling discovery", async () => {
+  const template = {
+    name: "helpdesk",
+    workspace_managed: true,
+    requires_token: true,
+  };
+  const servers = vi
+    .spyOn(api, "mcpServers")
+    .mockResolvedValue([{ ...template, connected: false }]);
+  const connect = vi.spyOn(api, "connectMcp").mockImplementation(async () => {
+    servers.mockResolvedValue([{ ...template, connected: true }]);
+    return { connected: true };
+  });
+  show();
+  await screen.findByRole("option", { name: "helpdesk" });
+  fireEvent.change(screen.getByLabelText("MCP server"), {
+    target: { value: "helpdesk" },
+  });
+  const discover = screen.getByRole("button", { name: "Discover tools" });
+  expect(discover).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Integration token"), {
+    target: { value: "disposable-token" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Connect to workspace" }));
+  await waitFor(() => expect(discover).toBeEnabled());
+  expect(connect).toHaveBeenCalledWith("org", "helpdesk", "disposable-token");
+  expect(screen.queryByLabelText("Integration token")).not.toBeInTheDocument();
+  const discoverMcp = vi.spyOn(api, "discoverMcp").mockResolvedValue([]);
+  fireEvent.click(discover);
+  await screen.findByText("No tools advertised by this server.");
+  fireEvent.click(discover);
+  await waitFor(() => expect(discoverMcp).toHaveBeenCalledTimes(2));
+  expect(connect).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Replace credential" }));
+  expect(screen.getByLabelText("Integration token")).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByLabelText("Integration token")).not.toBeInTheDocument();
+  vi.restoreAllMocks();
+});
